@@ -15,6 +15,11 @@ async function seedDashboard(page: Page): Promise<void> {
     sessionStorage.clear();
     sessionStorage.setItem('__panel_font_scale_seeded__', '1');
     localStorage.setItem('worldmonitor-variant', 'full');
+    localStorage.setItem('worldmonitor-panel-layout-variant', 'full');
+    localStorage.setItem('worldmonitor-panels', JSON.stringify({
+      'fear-greed': { name: 'Fear & Greed Index', enabled: true, priority: 2 },
+      'chat-analyst': { name: 'AI Analyst', enabled: true, priority: 2 },
+    }));
     localStorage.setItem('wm-pro-key', 'e2e-panel-font-scale');
     localStorage.setItem('wm-layer-warning-dismissed', 'true');
     localStorage.setItem('wm-pro-banner-launched-dismissed', String(Date.now()));
@@ -46,7 +51,7 @@ async function seedDashboard(page: Page): Promise<void> {
 async function bootDashboard(page: Page): Promise<void> {
   await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.documentElement.dataset.wmEventHandlersReady === 'true');
-  await expect(page.locator('#panelsGrid > .panel:not(.hidden) .panel-title').first()).toBeVisible({
+  await expect(page.locator('#panelsGrid > .panel:not(.hidden):not([data-deferred-panel]) .panel-title').first()).toBeVisible({
     timeout: 60_000,
   });
 }
@@ -89,9 +94,10 @@ test.describe('panel font scaling', () => {
   test('applies every global step, persists it, and keeps fixed map chrome unchanged', async ({ page }) => {
     await bootDashboard(page);
 
-    const panelTitle = '#panelsGrid > .panel:not(.hidden) .panel-title';
+    const panelTitle = '#panelsGrid > .panel:not(.hidden):not([data-deferred-panel]) .panel-title';
     const panelBodyText = '.panel[data-panel="live-news"] .live-media-shell-title';
     const mapTitle = '#mapSection > .panel-header .panel-title';
+    await page.locator('.panel[data-panel="live-news"]').scrollIntoViewIfNeeded();
     await expect(page.locator(panelBodyText)).toBeVisible();
     const basePanelSize = await fontSize(page, panelTitle);
     const basePanelBodySize = await fontSize(page, panelBodyText);
@@ -181,12 +187,12 @@ test.describe('panel font scaling', () => {
 
     const chatPanel = page.locator('.panel[data-panel="chat-analyst"]');
     await chatPanel.scrollIntoViewIfNeeded();
-    const chatButtons = chatPanel.locator('.chat-analyst-send, .chat-analyst-clear, .chat-analyst-export');
-    await expect(chatButtons).toHaveCount(3);
+    const chatButtons = chatPanel.locator('.chat-analyst-send, .chat-analyst-clear, .chat-analyst-export, .chat-options-toggle');
+    await expect(chatButtons).toHaveCount(4);
     await expect(chatButtons.first()).toBeVisible({ timeout: 60_000 });
     const clipping = await chatButtons.evaluateAll(buttons => buttons.map((button) => {
       const element = button as HTMLElement;
-      const row = element.closest<HTMLElement>('.chat-analyst-input-row')!;
+      const row = element.closest<HTMLElement>('.chat-analyst-input-row, .chat-analyst-toolbar')!;
       const buttonRect = element.getBoundingClientRect();
       const rowRect = row.getBoundingClientRect();
       return {
@@ -204,7 +210,7 @@ test.describe('panel font scaling', () => {
 
   test('persists an absolute panel override and captures it in the active tab snapshot', async ({ page }) => {
     await bootDashboard(page);
-    const firstPanel = page.locator('#panelsGrid > .panel:not(.hidden)').first();
+    const firstPanel = page.locator('#panelsGrid > .panel:not(.hidden):not([data-deferred-panel])').first();
     const panelId = await firstPanel.getAttribute('data-panel');
     expect(panelId).toBeTruthy();
 
@@ -220,8 +226,8 @@ test.describe('panel font scaling', () => {
     await page.locator('.panels-save-layout').click();
     await page.locator('.unified-settings-close').click();
 
-    const targetTitle = `.panel[data-panel="${panelId}"] .panel-title`;
-    const globalTitle = `.panel[data-panel]:not([data-panel="${panelId}"]):not(.hidden) .panel-title`;
+    const targetTitle = `.panel[data-panel="${panelId}"]:not([data-deferred-panel]) .panel-title`;
+    const globalTitle = `.panel[data-panel]:not([data-panel="${panelId}"]):not(.hidden):not([data-deferred-panel]) .panel-title`;
     const targetSize = await fontSize(page, targetTitle);
     const globalSize = await fontSize(page, globalTitle);
     expect(globalSize / targetSize).toBeCloseTo(2 / 0.9, 1);

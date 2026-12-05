@@ -143,6 +143,7 @@ jobs:
           if git diff --name-only "$BEFORE" "$AFTER" -- \
               'convex/' \
               'shared/checkout-errors.ts' \
+              'shared/checkout-unavailable-telemetry.ts' \
               'shared/chokepoint-alert-ids.ts' \
               'shared/cloud-preferences-contract.ts' \
               'shared/alert-rule-shape.ts' \
@@ -154,13 +155,18 @@ jobs:
               'shared/embed-access.ts' \
               'shared/tab-focus-access.ts' \
               'shared/tab-scope.ts' \
+              'shared/dashboard-tab-sync.ts' \
               'shared/desktop-key-access.js' \
+              'shared/ema-issuer.js' \
               'shared/legal.ts' \
               'shared/agent-client-source.js' \
               'shared/ui-languages.js' \
               'shared/acquisition-source.ts' \
               'shared/audience-profile.ts' \
               'shared/email-frame.ts' \
+              'shared/investigation-domain-core.js' \
+              'scripts/shared/investigation-domain-core.js' \
+              'shared/investigation-domain.ts' \
               'shared/promo-campaign.ts' \
               'scripts/lib/company-monitoring-classification.mjs' \
               'src/utils/country-codes.ts' | grep -q .; then

@@ -419,7 +419,9 @@
     "panelCatCommodityEcon": "Gospodarka i Handel",
     "panelCatHappyNews": "Dobre Wiadomości",
     "panelCatHappyPlanet": "Planeta i Filantropia",
-    "embed": "Osadź"
+    "embed": "Osadź",
+    "searchPlaceholder": "Szukaj kraju, tematu, tickera, panelu…",
+    "searchMobilePlaceholder": "Szukaj kraju, tematu…"
   },
   "panels": {
     "liveNews": "Wiadomości na żywo",
@@ -460,6 +462,7 @@
     "etfFlows": "Przepływy funduszy Bitcoin",
     "stablecoins": "Stablecoiny",
     "deduction": "Dedukcja sytuacji",
+    "mediaPerspective": "Perspektywa mediów",
     "ucdpEvents": "Wydarzenia konfliktowe UCDP",
     "displacement": "Uchodźcy i przesiedlenia",
     "climate": "Anomalie klimatyczne",
@@ -683,7 +686,12 @@
       "flightNotFound": "Nie znaleziono bieżącej pozycji dla {{callsign}}",
       "addPanel": "Dodaj",
       "sentAlerts": "Wysłane Ci alerty",
-      "sentAlertTime": "Wysłano {{time}}"
+      "sentAlertTime": "Wysłano {{time}}",
+      "trySearching": "Spróbuj wyszukać",
+      "searchAllIntel": "Szukaj we wszystkich danych",
+      "countryBrief": "Przegląd kraju",
+      "oilEnergy": "Ropa i energia",
+      "popularSearches": "Popularne wyszukiwania"
     },
     "signal": {
       "title": "WYKONANIE INTELIGENCJI",
@@ -1090,7 +1098,15 @@
         "conflict": "Strefa konfliktu",
         "diseaseAlert": "Alert choroby",
         "diseaseWarning": "Ostrzeżenie o chorobie",
-        "diseaseWatch": "Monitoring choroby"
+        "diseaseWatch": "Monitoring choroby",
+        "resilienceVeryLow": "Odporność: Bardzo niska",
+        "resilienceLow": "Odporność: Niska",
+        "resilienceModerate": "Odporność: Umiarkowana",
+        "resilienceHigh": "Odporność: Wysoka",
+        "resilienceVeryHigh": "Odporność: Bardzo wysoka",
+        "breakthrough": "Przełom",
+        "happyCountry": "Szczęśliwy kraj",
+        "instabilityScale": "Skala niestabilności"
       },
       "timeAll": "Wszystko",
       "layers": {
@@ -1145,7 +1161,21 @@
         "canadaAlerts": "Alerty z Kanady",
         "notamAirspace": "Ograniczenia przestrzeni powietrznej NOTAM",
         "no2Activity": "Aktywność przemysłowa",
-        "reservoirLevels": "Poziomy wód"
+        "reservoirLevels": "Poziomy wód",
+        "radiationWatch": "Monitoring promieniowania",
+        "aircraftEmergencies": "Sytuacje awaryjne samolotów",
+        "resilienceScore": "Odporność kraju",
+        "sanctions": "Sankcje",
+        "miningSites": "Miejsca wydobycia",
+        "processingPlants": "Zakłady przetwórcze",
+        "commodityPorts": "Porty towarowe",
+        "webcams": "Kamery na żywo",
+        "diseaseOutbreaks": "Ogniska chorób",
+        "storageFacilities": "Obiekty magazynowe",
+        "fuelShortages": "Niedobory paliwa",
+        "liveTankers": "Bieżące pozycje tankowców",
+        "hormuzBypass": "Obejście Ormuzu STS",
+        "aiLabs": "Laboratoria Badań AI"
       },
       "layersTitle": "Warstwy",
       "layerSearch": "Szukaj warstw...",
@@ -1186,7 +1216,99 @@
         "lastMonth": "w zeszłym miesiącu",
         "sourceUnhcrOdp": "Źródło: Portal danych operacyjnych UNHCR",
         "displaced": "wysiedleni",
-        "sourceIdmc": "Źródło: IDMC"
+        "sourceIdmc": "Źródło: IDMC",
+        "forecastTrack": "Przewidywana trasa",
+        "pastTrack": "Poprzednia trasa",
+        "forecastCone": "Prognozowany stożek niepewności",
+        "notObservedFootprint": "Nieobserwowany zasięg burzy",
+        "imdCyclone": "Cyklon IMD",
+        "forecastWindRadii": "Prognozowane promienie wiatru {{threshold}} kt",
+        "imdSource": "India Meteorological Department · nieobserwowany zasięg",
+        "vsBaseline": "{{delta}} vs punkt odniesienia",
+        "notamClosure": "ZAMKNIĘCIE NOTAM",
+        "noNo2Region": "Brak regionu aktywności NO2",
+        "plantTypes": {
+          "smelter": "Huta",
+          "refinery": "Rafineria",
+          "separation": "Zakład separacji",
+          "processing": "Zakład przetwórstwa"
+        },
+        "gpsJamming": "Zagłuszanie GPS",
+        "trafficAnomaly": "Anomalia ruchu",
+        "positiveEvent": "Zdarzenie pozytywne",
+        "happiness": "Szczęście",
+        "noCiiData": "Brak danych o niestabilności kraju",
+        "noResilienceData": "Brak danych o odporności",
+        "insufficientData": "Niewystarczające dane",
+        "lowConfidence": "Niska pewność",
+        "outsideHeadlineRanking": "Poza głównym rankingiem",
+        "visualBand": "Poziom wizualny",
+        "apiLevel": "Poziom API",
+        "renewable": "Odnawialne",
+        "resolution": "Rozdzielczość",
+        "webcam": "Kamera internetowa",
+        "parties": "Strony",
+        "casualties": "Straty",
+        "escalation": "Eskalacja: {{score}}/5",
+        "usniInPort": "w porcie, wg USNI",
+        "usniApprox": "przybliżone, wg USNI",
+        "activity": "Aktywność",
+        "ddosTarget": "Cel ataku DDoS: {{country}}",
+        "attackTrafficShare": "{{share}} ruchu ataku",
+        "wildfire": "Pożar lasu",
+        "fire": "Pożar",
+        "brightness": "Jasność",
+        "versus": "{{a}} vs {{b}}",
+        "displacement": "Przesiedlenia",
+        "refugees": "Uchodźcy",
+        "level": "Poziom",
+        "launchFrequency": "Częstotliwość startów",
+        "avgDelay": "średnio {{minutes}} min",
+        "noUcdpData": "Nie znaleziono danych UCDP.",
+        "historyLoadFailed": "Nie udało się załadować historii.",
+        "namedFinancialCenter": "Centrum finansowe {{name}}",
+        "basesCount_one": "{{value}} baza",
+        "basesCount_few": "{{value}} bazy",
+        "basesCount_many": "{{value}} baz",
+        "basesCount_other": "{{value}} baz",
+        "cases_one": "{{value}} przypadek",
+        "cases_few": "{{value}} przypadki",
+        "cases_many": "{{value}} przypadków",
+        "cases_other": "{{value}} przypadków",
+        "sourcesReporting_one": "{{value}} źródło informuje",
+        "sourcesReporting_few": "{{value}} źródła informują",
+        "sourcesReporting_many": "{{value}} źródeł informuje",
+        "sourcesReporting_other": "{{value}} źródeł informuje",
+        "webcamsCount_one": "{{value}} kamera",
+        "webcamsCount_few": "{{value}} kamery",
+        "webcamsCount_many": "{{value}} kamer",
+        "webcamsCount_other": "{{value}} kamer",
+        "conflictEventsCount_one": "{{value}} incydent konfliktowy",
+        "conflictEventsCount_few": "{{value}} incydenty konfliktowe",
+        "conflictEventsCount_many": "{{value}} incydentów konfliktowych",
+        "conflictEventsCount_other": "{{value}} incydentów konfliktowych",
+        "fatalitiesCount_one": "{{value}} ofiara",
+        "fatalitiesCount_few": "{{value}} ofiary",
+        "fatalitiesCount_many": "{{value}} ofiar",
+        "fatalitiesCount_other": "{{value}} ofiar",
+        "climateTypes": {
+          "warm": "Anomalia ciepła",
+          "cold": "Anomalia chłodu",
+          "wet": "Anomalia wilgoci",
+          "dry": "Anomalia suszy",
+          "mixed": "Anomalia mieszana"
+        },
+        "renewableTypes": {
+          "solar": "Energia słoneczna",
+          "wind": "Energia wiatru",
+          "hydro": "Hydroenergia",
+          "geothermal": "Energia geotermalna"
+        },
+        "recoveryStatus": {
+          "recovered": "Odbudowany",
+          "recovering": "W odbudowie",
+          "stabilized": "Ustabilizowany"
+        }
       },
       "layerHelp": {
         "title": "Przewodnik po warstwach mapy",
@@ -1270,7 +1392,8 @@
           "canadaAlerts": "Prowincjonalne alerty bezpieczeństwa publicznego z Alberta Emergency Alert, B.C. Evacuation Orders and Alerts i SaskAlert",
           "notamAirspace": "Tymczasowe ograniczenia lotów oraz strefy ograniczone, niebezpieczne i zakazane z NOTAM-ów FAA, obowiązujące obecnie lub rozpoczynające się w ciągu 24 godzin",
           "no2Activity": "Kierunek aktywności NO2 z Sentinel-5P dla 167 krajów i 32 klastrów przemysłowych: ostatnie 56-dniowe okno względem tych samych dat w poprzednich latach, po 10% strefie martwej. Zawiera zmodyfikowane dane Copernicus Sentinel.",
-          "reservoirLevels": "Poziom lustra wody w strategicznych zbiornikach i jeziorach z satelitarnego lidaru NASA ICESat-2 w porównaniu ze zwykłym poziomem dla danego miesiąca. NASA publikuje każdy przelot około dwóch miesięcy po pomiarze."
+          "reservoirLevels": "Poziom lustra wody w strategicznych zbiornikach i jeziorach z satelitarnego lidaru NASA ICESat-2 w porównaniu ze zwykłym poziomem dla danego miesiąca. NASA publikuje każdy przelot około dwóch miesięcy po pomiarze.",
+          "techAILabs": "Korporacyjne, uniwersyteckie, rządowe i pozarządowe laboratoria badań AI"
         },
         "notes": {
           "timeAffects": "Wpływ na: Trzęsienia ziemi, Pogoda, Protesty, Przestoje"
@@ -1289,6 +1412,72 @@
         "exitShort": "Wyjdź",
         "reset": "Resetuj pomiar",
         "exit": "Wyjdź z pomiaru"
+      },
+      "explainLayer": "Wyjaśnij warstwę {{layer}}",
+      "timeRange": "Zakres czasowy",
+      "markerBudget": "{{shown}}/{{total}} znaczników",
+      "markerBudgetHint": "Wyświetlanie {{shown}} z {{total}} znaczników — najważniejszych i najbliższych bieżącemu widokowi. Mapa ogranicza liczbę znaczników na warstwę, aby interakcja pozostała płynna; przesuń lub powiększ mapę, aby zobaczyć inne.",
+      "webcamMarker": "Znacznik",
+      "webcamModeToggle": "Przełącz styl znacznika kamery",
+      "webcamIconMode": "tryb ikon",
+      "webcamEmojiMode": "tryb emoji",
+      "webcam": {
+        "openOnWindy": "Otwórz w Windy ↗",
+        "poweredByWindy": "Dostarczane przez Windy",
+        "previewUnavailable": "Podgląd niedostępny",
+        "loadingPreview": "Ładowanie podglądu…",
+        "loadingList": "Ładowanie listy…",
+        "listFailed": "Nie udało się załadować listy kamer",
+        "countLoading_one": "{{value}} kamera — ładowanie…",
+        "countLoading_few": "{{value}} kamery — ładowanie…",
+        "countLoading_many": "{{value}} kamer — ładowanie…",
+        "countLoading_other": "{{value}} kamer — ładowanie…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Przestrzeń powietrzna zamknięta",
+          "tfr": "Tymczasowe ograniczenie lotów",
+          "prohibited": "Obszar zakazany",
+          "restricted": "Obszar ograniczony",
+          "danger": "Obszar niebezpieczny",
+          "military": "Strefa operacyjna wojskowa",
+          "reserved": "Rezerwacja przestrzeni powietrznej",
+          "overflight": "Ograniczenie przelotów"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft nad ziemią",
+        "anyAltitude": "Dowolna wysokość",
+        "andHigher": "{{from}} i wyżej",
+        "upTo": "Do {{to}}",
+        "groundTo": "Od ziemi do {{to}}",
+        "range": "{{from}} do {{to}}",
+        "at": "Na wysokości {{at}}",
+        "startsToday": "Rozpoczyna się dzisiaj o {{time}}",
+        "startsOn": "Rozpoczyna się {{date}}, {{time}}",
+        "permanent": "Stałe",
+        "todayAt": "dzisiaj o {{time}}",
+        "setTimesUntil": "O ustalonych godzinach do {{until}}",
+        "until": "Do {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Wzmacnianie",
+          "weakening": "Osłabienie",
+          "unchanged": "Bez zmian",
+          "pending": "Wartość bazowa oczekująca",
+          "excluded": "Brak pomiaru"
+        },
+        "exclusions": {
+          "requestFailed": "Żądanie źródła nie powiodło się",
+          "baselineBackfillPending": "Uzupełnianie wartości bazowej oczekuje",
+          "insufficientValidDays": "Niewystarczająca liczba ważnych dni",
+          "insufficientBaselineYears": "Niewystarczająca liczba lat wartości bazowej"
+        },
+        "vsPriorYears": "{{state}} {{change}} w stosunku do lat poprzednich",
+        "industrialCluster": "Klaster przemysłowy",
+        "country": "Kraj",
+        "kindLine": "{{kind}} · Aktywność NO2",
+        "window": "{{start}} do {{end}} · {{days}} ważnych dni"
       }
     },
     "climate": {
@@ -1942,10 +2131,8 @@
       "closePanel": "Zamknij panel",
       "collapsePanel": "Zwiń panel",
       "expandPanel": "Rozwiń panel",
-      "addPanel": "Dodaj panel"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Etykiety mapy obecnie używają angielskiego jako zastępstwa dla wietnamskiego."
+      "addPanel": "Dodaj panel",
+      "addPanelsMore": "Dodaj panele (jeszcze {{count}})"
     },
     "serviceStatus": {
       "checkingServices": "Sprawdzanie usług...",
@@ -2691,7 +2878,7 @@
       "tagline": "plus WM Analyst, reguły alertów i MCP dla Claude",
       "cta": "Przejdź na Pro →",
       "dismiss": "Odrzuć",
-      "promoBadge": "Black Friday",
+      "promoBadge": "Przedłużony Black Friday",
       "promoHeadline": "{{savings}}% taniej Pro przez pierwszy rok",
       "promoTagline": "{{perMonth}} miesięcznie zamiast {{monthly}}, rozliczane rocznie. Możesz anulować w każdej chwili. Oferta kończy się {{date}}.",
       "promoHeadlineYearlyOnly": "{{percent}}% taniej Pro Yearly przez pierwszy rok",
@@ -3412,6 +3599,69 @@
     "externalNavigation": {
       "blocked": "Twoja przeglądarka zablokowała nową kartę.",
       "openLink": "Otwórz {{host}}"
+    },
+    "mediaPerspective": {
+      "tooltip": "Jakie rodzaje mediów relacjonowały każdą wiadomość, które nie, i jak media z każdego kraju relacjonowały wybrany kraj.",
+      "tabStories": "Wiadomości",
+      "tabCountries": "Kraje",
+      "outletCount": "Media: {{count}}",
+      "headlineCount": "Nagłówki: {{count}}",
+      "groups": {
+        "state": "Media powiązane z państwem",
+        "wire": "Agencje informacyjne",
+        "mainstream": "Duże media informacyjne",
+        "official": "Rząd i źródła oficjalne",
+        "specialist": "Media specjalistyczne i analityczne",
+        "other": "Inne lub niezweryfikowane media"
+      },
+      "loadingStories": "Wczytywanie relacji z kanałów informacyjnych…",
+      "noStories": "Żadna wiadomość nie ma jeszcze relacji z 3 lub więcej mediów.",
+      "storyMethodCluster": "Każda wiadomość grupuje nagłówki z jednego klastra wiadomości. Pojawiają się tylko wiadomości relacjonowane przez 3 lub więcej różnych mediów.",
+      "storyMethodGroups": "Grupy mediów pochodzą ze zweryfikowanej listy źródeł WorldMonitor: najpierw powiązanie z państwem, potem typ medium.",
+      "storyMethodNoCoverage": "„Brak relacji” wymienia grupy, które relacjonowały inne bieżące wiadomości, ale nie tę.",
+      "storyMethodWording": "„Inne sformułowanie” oznacza nagłówek z kilkoma słowami, których żadne inne medium nie użyło dla tej samej wiadomości. Porównywane są tylko nagłówki w głównym języku wiadomości.",
+      "coveredBy": "Relacjonowane przez",
+      "noCoverageFrom": "Brak relacji od",
+      "differentWording": "Inne sformułowanie",
+      "uniqueWords": "Słowa użyte tylko przez to medium: {{terms}}",
+      "chooseCountryPrompt": "Wybierz kraj, aby zobaczyć, jak relacjonowały go media z każdego kraju.",
+      "readingCountry": "Odczytywanie relacji o kraju {{country}}…",
+      "countryUnavailable": "Nie udało się teraz odczytać relacji o tym kraju.",
+      "tryAgain": "Spróbuj ponownie",
+      "countryCovered": "Relacjonowany kraj",
+      "chooseCountry": "Wybierz kraj",
+      "outletsFrom": "Media z",
+      "allCountries": "Wszystkie kraje",
+      "partial": "Część kanałów się nie wczytała. Ten widok jest niepełny.",
+      "noOutletCovered": "Żadne medium nie relacjonowało kraju {{country}} w tym okresie.",
+      "framingNotLabelled": "Wydźwięk nie jest jeszcze oznaczony.",
+      "outletCountry": "Kraj medium: {{country}}",
+      "notRecorded": "Nie zarejestrowano",
+      "audienceDomestic": "Odbiorcy krajowi",
+      "audienceInternational": "Odbiorcy międzynarodowi",
+      "audienceUnknown": "Odbiorcy nie zarejestrowani",
+      "framing": "Wydźwięk: {{counts}}",
+      "framingFavorable": "Przychylny: {{count}}",
+      "framingNeutral": "Neutralny: {{count}}",
+      "framingCritical": "Krytyczny: {{count}}",
+      "framingHostile": "Wrogi: {{count}}",
+      "framingUnlabeled": "Nieoznaczony: {{count}}",
+      "noCoverageFromCountries": "Brak relacji od mediów z",
+      "chooseRegionHint": "Wybierz, skąd pochodzą media, aby zobaczyć, z których krajów nie było relacji.",
+      "unattributed": "Nagłówki z mediów bez zarejestrowanego kraju pochodzenia: {{count}}.",
+      "countryMethodScope": "Nagłówki z ostatnich {{hours}} godz. wspominające {{country}}, pogrupowane według kraju pochodzenia medium i odbiorców, do których pisze.",
+      "countryMethodFeeds": "Odczytane kanały: {{cached}} z {{total}}.",
+      "countryMethodLabels": "Oznaczenia wydźwięku: {{method}}.",
+      "countryMethodNoLabels": "Oznaczenia wydźwięku: jeszcze brak.",
+      "howBuilt": "Jak powstaje ten widok",
+      "upgrade": "Przejdź na Pro",
+      "gateDescription": "Relacje według krajów są częścią Pro. Zobacz, jak media z każdego kraju relacjonowały dowolny kraj i skąd zabrakło relacji.",
+      "noOutletFromRegion": "Żadne medium z regionu {{region}} nie relacjonowało kraju {{country}} w tym okresie.",
+      "intlOrganisations": "Organizacje międzynarodowe",
+      "checkingPlan": "Sprawdzanie Twojego planu…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Nie udało się otworzyć Konstruktora widgetów. Odśwież stronę i spróbuj ponownie."
     }
   },
   "popups": {
@@ -3922,13 +4172,23 @@
     },
     "financialCenter": {
       "gfciRank": "RANGA GFCI",
-      "specialties": "SPECJALNOŚCI"
+      "specialties": "SPECJALNOŚCI",
+      "types": {
+        "global": "Globalny",
+        "regional": "Regionalny",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "WALUTA"
     },
     "commodityHub": {
-      "commodities": "TOWARY"
+      "commodities": "TOWARY",
+      "types": {
+        "exchange": "Giełda",
+        "port": "Port",
+        "refinery": "Rafineria"
+      }
     },
     "hotspotSubtexts": {
       "conflict_zone": "Strefa konfliktu",
@@ -3983,13 +4243,16 @@
       "unknown": "Nieznany",
       "critical": "Krytyczny",
       "high": "Wysoki",
+      "veryHigh": "Bardzo wysoki",
       "medium": "Średni",
       "low": "Niski",
+      "veryLow": "Bardzo niski",
       "elevated": "Podwyższony",
       "normal": "Normalny",
       "spike": "Skok",
       "watch": "Obserwacja",
-      "stable": "Stabilny"
+      "stable": "Stabilny",
+      "confirmed": "Potwierdzone"
     },
     "statusValues": {
       "active": "Aktywny",
@@ -4021,7 +4284,10 @@
       "operational": "Działa",
       "reduced": "Ograniczony",
       "offline": "Nieczynny",
-      "disputed": "Sporny"
+      "disputed": "Sporny",
+      "flowing": "Przepływ aktywny",
+      "cancelled": "Anulowano",
+      "closed": "Zamknięto"
     },
     "aptTactics": {
       "reconnaissance": "Rozpoznanie",
@@ -4404,6 +4670,26 @@
         "death": "Zgony",
         "encounter": "Odnotowane przypadki"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Pilne wiadomości",
+      "high": "Wysoka aktywność",
+      "elevated": "Podwyższona aktywność",
+      "recent": "Ostatnie wzmianki"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "KORPORACYJNE",
+        "academic": "AKADEMICKIE",
+        "government": "RZĄDOWE",
+        "nonprofit": "POZARZĄDOWE",
+        "industry": "PRZEMYSŁOWE",
+        "researchInstitute": "INSTYTUT BADAWCZY"
+      },
+      "founded": "ZAŁOŻONE",
+      "parent": "PODMIOT NADRZĘDNY",
+      "focusAreas": "OBSZARY ZAINTERESOWANIA",
+      "labsCount": "{{count}} LABORATORIA"
     }
   },
   "signals": {
@@ -4654,7 +4940,9 @@
         "lapsed": "Plan Pro konta nie jest aktywny.",
         "unavailable": "Nie udało się połączyć z World Monitor, aby zweryfikować ten klucz. Spróbuj później."
       }
-    }
+    },
+    "productAnalytics": "Analityka produktu",
+    "productAnalyticsDesc": "Rejestruj wyświetlenia stron i użycie funkcji, aby widzieć, co działa. Gdy jesteś zalogowany, zdarzenia zawierają ID konta i plan. Wyłącz, aby zatrzymać całą analitykę produktu; zalogowane konto utrzymuje wybór na każdym urządzeniu."
   },
   "contextMenu": {
     "openCountryBrief": "Otwórz przegląd kraju",
@@ -5910,6 +6198,34 @@
           "removeSelf": "Nie możesz usunąć własnego miejsca. Skontaktuj się z pomocą techniczną, aby zmienić administratora.",
           "tooMany": "Zaproś maksymalnie 10 osób jednocześnie.",
           "rateLimited": "Osiągnięto dzienny limit wysłanych zaproszeń. Spróbuj ponownie jutro."
+        },
+        "ema": {
+          "heading": "Logowanie z Claude",
+          "statusOn": "Włączone",
+          "statusOff": "Wyłączone",
+          "turnOn": "Włącz",
+          "turnOff": "Wyłącz",
+          "description": "Dzięki Enterprise Managed Auth członkowie Twojej organizacji Claude łączą się z World Monitor w Claude bez osobnego logowania. Tylko logowania wydane przez Claude; członkowie uzyskują dostęp tylko do odczytu.",
+          "setupGuide": "Przewodnik konfiguracji",
+          "tenantId": "ID dzierżawcy",
+          "copy": "Kopiuj",
+          "copied": "ID dzierżawcy skopiowane",
+          "copyFailed": "Nie można skopiować ID dzierżawcy",
+          "issuersLabel": "Zaufani wydawcy Claude",
+          "noIssuers": "Brak wydawców. Kliknij „Connect” w konfiguracji automatycznego łączenia w Claude lub wklej tutaj adres URL wydawcy Claude.",
+          "issuerLabel": "Adres URL wydawcy Claude",
+          "add": "Dodaj",
+          "added": "Wydawca dodany",
+          "removed": "Wydawca usunięty",
+          "confirmRemove": "Przestać ufać {{issuer}}? Członkowie, którzy zalogowali się przez niego, zachowają dostęp jeszcze przez maksymalnie godzinę.",
+          "confirmTurnOff": "Wyłączyć logowanie z Claude? Członkowie, którzy już się zalogowali, zachowają dostęp jeszcze przez maksymalnie godzinę.",
+          "errors": {
+            "invalid": "Wpisz adres URL wydawcy Claude w formacie https://identity.anthropic.com/issuers/<issuer-id>.",
+            "inUse": "Inne konto World Monitor już ufa temu wydawcy. Skontaktuj się z pomocą techniczną.",
+            "limit": "To konto już ufa maksymalnej liczbie 10 wydawców. Najpierw usuń jednego.",
+            "failed": "Nie można zaktualizować logowania z Claude. Spróbuj ponownie.",
+            "loadFailed": "Nie można załadować ustawień logowania z Claude."
+          }
         }
       },
       "switchYearly": {
@@ -5941,6 +6257,13 @@
         "accountChangedTitle": "Zmieniono konto",
         "accountChangedBody": "Konto zostało zmienione po otrzymaniu tej wyceny. Rozpocznij przejście od nowa z konta, które chcesz przenieść na Pro Yearly.",
         "unavailable": "Nie udało się teraz obliczyć ceny przejścia. Spróbuj ponownie za kilka minut lub napisz na support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Twoje dane",
+        "desc": "Pobierz kopię JSON danych przechowywanych przez to konto: profil, preferencje, alerty, klucze (bez tajemnic), rekordy rozliczeń i historię e-maili.",
+        "button": "Pobierz moje dane",
+        "preparing": "Przygotowywanie pobrania…",
+        "failed": "Pobieranie nie powiodło się. Spróbuj ponownie lub napisz do obsługi z adresu e-mail swojego konta."
       }
     },
     "keywords": {

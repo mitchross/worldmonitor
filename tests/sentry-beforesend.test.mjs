@@ -167,10 +167,36 @@ describe('ignoreErrors filters', () => {
     assert.ok(!isIgnored('Message handler is unavailable', 'Error'));
   });
 
-  it('suppresses Clerk SDK UI chunk load failure', () => {
-    assert.ok(
-      isIgnored('[clerk] failed to load https://clerk.worldmonitor.app/npm/@clerk/ui@1/dist/ui.browser.js'),
-      'Clerk SDK load-failure message must be ignored',
+  it('relocates Clerk SDK UMD load failure and timeout out of ignoreErrors so owned interactive clicks survive while passive loads stay dropped', () => {
+    const cases = [
+      { msg: '[clerk] failed to load https://clerk.worldmonitor.app/npm/@clerk/ui@1/dist/ui.browser.js', type: 'Error' },
+      { msg: '[clerk] timed out loading https://clerk.worldmonitor.app/npm/@clerk/ui@1.42.4/dist/ui.browser.js', type: 'TimeoutError' },
+      { msg: '[clerk] timed out loading https://clerk.worldmonitor.app/npm/@clerk/clerk-js@6.13.0/dist/clerk.browser.js', type: 'TimeoutError' },
+    ];
+    for (const { msg, type } of cases) {
+      assert.equal(
+        isIgnored(msg, type),
+        false,
+        `must live in beforeSend rather than ignoreErrors so tags.kind can rescue interactive Sign In failures (${msg})`,
+      );
+      assert.equal(
+        beforeSend(makeEvent(msg, type, [firstPartyFrame()])),
+        null,
+        `unowned/passive Clerk UMD load error must still be suppressed (${msg})`,
+      );
+      const owned = makeEvent(msg, type, [firstPartyFrame()]);
+      owned.tags = { surface: 'clerk', action: 'open-sign-in', reason: 'clerk-load-failed', kind: 'auth_surface_failed' };
+      assert.equal(
+        beforeSend(owned),
+        owned,
+        `interactive Sign In failure with kind=auth_surface_failed must survive beforeSend (${msg})`,
+      );
+    }
+    const nonClerkTimeout = makeEvent('[clerk] timed out loading https://example.com/not-clerk.js', 'TimeoutError', [firstPartyFrame()]);
+    assert.equal(
+      beforeSend(nonClerkTimeout),
+      nonClerkTimeout,
+      'non-Clerk script URL must not be suppressed by the Clerk UMD load rule',
     );
   });
 
@@ -654,6 +680,8 @@ describe('Vite CSS preload failures (WORLDMONITOR-XT)', () => {
     for (const url of [
       'https://www.worldmonitor.app/assets/happy-theme-DInLuQYM.css',
       'https://tech.worldmonitor.app/assets/debugbear-rum-9hl8Iil4.css',
+      'https://www.worldmonitor.app/assets/happy-theme-DInLuQYM.css?dpl=dpl_muc6HNuA5L2PCWf1YwFTkJkSGu6X',
+      '/assets/debugbear-rum-9hl8Iil4.css?dpl=dpl_muc6HNuA5L2PCWf1YwFTkJkSGu6X',
     ]) {
       assert.equal(beforeSend(makeEvent(`Unable to preload CSS for ${url}`, 'Error', [helperFrame()])), null, url);
     }

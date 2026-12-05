@@ -167,6 +167,7 @@ const { detectTrafficAnomaly, summarizePortwatchHistory } = require('../shared/c
 const { CHOKEPOINT_THREAT_LEVELS } = require('../shared/chokepoint-threat-levels.js');
 const { isRunningTally } = require('../shared/running-tally.js');
 const { isLiveBlogTopicHeader } = require('../shared/live-blog-topic.js');
+const { isNonEventAlertHeadline } = require('../shared/non-event-alert.js');
 const { classifyVesselType } = require('../shared/ais-vessel-type.js');
 const {
   POSTURE_THEATERS,
@@ -5220,6 +5221,17 @@ function relayGetSourceTier(sourceName) {
 
 // Derived from the tier map so the tier-4 gate and the tier map stay in lockstep.
 const RELAY_TIER4_SOURCES = createExplicitTierFourSourceSet(RELAY_SOURCE_TIERS);
+const {
+  createLocalOptInSourceSet: relayCreateLocalOptInSourceSet,
+  effectiveImportanceTier: relayEffectiveImportanceTier,
+  capUncorroboratedLocalOptInScore: relayCapUncorroboratedLocalOptInScore,
+} = requireShared('country-opt-in-alert-cap.js');
+const { publisherFamilyFor: relayPublisherFamilyFor } = requireShared('publisher-families.js');
+const RELAY_LOCAL_OPT_IN_SOURCES = relayCreateLocalOptInSourceSet(
+  RELAY_SOURCE_TIERS,
+  requireShared('country-news-opt-ins.json'),
+  relayPublisherFamilyFor,
+);
 
 const RELAY_SCORE_WEIGHTS = { severity: 0.55, sourceTier: 0.2, corroboration: 0.15, recency: 0.1 };
 const RELAY_SEVERITY_SCORES = { critical: 100, high: 75, medium: 50, low: 25, info: 0 };
@@ -5340,10 +5352,15 @@ async function readObservedPublishers(titles) {
 }
 
 function relayComputeImportanceScore(level, source, corroborationCount, publishedAt, context = {}) {
-  const tier = relayGetSourceTier(source);
+  const tier = relayEffectiveImportanceTier(
+    relayGetSourceTier(source),
+    source,
+    corroborationCount,
+    RELAY_LOCAL_OPT_IN_SOURCES,
+  );
   const tierScore = tier === 1 ? 100 : tier === 2 ? 75 : tier === 3 ? 50 : 25;
   const corroborationScore = Math.min(corroborationCount, 5) * 20;
-  const ageMs = Date.now() - publishedAt;
+  const ageMs = Math.max(0, Date.now() - publishedAt);
   const recencyScore = Math.max(0, 1 - ageMs / (24 * 60 * 60 * 1000)) * 100;
   const base = Math.round(
     (RELAY_SEVERITY_SCORES[level] ?? 0) * RELAY_SCORE_WEIGHTS.severity +
@@ -5351,11 +5368,12 @@ function relayComputeImportanceScore(level, source, corroborationCount, publishe
     corroborationScore * RELAY_SCORE_WEIGHTS.corroboration +
     recencyScore * RELAY_SCORE_WEIGHTS.recency,
   );
-  return Math.round(
+  const total = Math.round(
     base +
     relayDiplomacyFlashpointBoost(context.title) +
     relayEntityCorroborationScore(context.entityCorroborationCount),
   );
+  return relayCapUncorroboratedLocalOptInScore(total, source, corroborationCount, RELAY_LOCAL_OPT_IN_SOURCES);
 }
 
 const CLASSIFY_VALID_LEVELS = ['critical', 'high', 'medium', 'low', 'info'];
@@ -5380,6 +5398,7 @@ Guidelines for LEVEL assignment (geopolitical scope required for critical):
 
 Key distinction: "critical" requires GEOPOLITICAL scope — events that destabilize international order, threaten cross-border security, or disrupt global systems. Domestic tragedies are "high" unless they trigger international diplomatic responses.
 "critical" also requires the event to have happened. A report that it happened is "critical" whoever reports it: the attacker, the target, a government or a monitoring agency. A warning, threat, vow, condition or prediction that it could happen is "high".
+"critical" also requires a specific, newly reported event — not a feature or trend overview of an ongoing campaign, a cumulative toll, a post-mortem or follow-up on an earlier strike, or a market/diplomatic reaction to earlier attacks (those are "high" or "medium").
 - "8 children killed in mass shooting in Louisiana" → domestic mass-casualty, not geopolitical → high
 - "23 killed in fireworks factory explosion in India" → industrial accident → high
 - "700 killed in Sudan drone strikes" → geopolitical mass-casualty in active civil war → critical
@@ -5388,6 +5407,9 @@ Key distinction: "critical" requires GEOPOLITICAL scope — events that destabil
 - "Officials say the grain corridor could shut within days" → a prediction, not a closure → high
 - "Civil defence: a drone attack on an office tower in the capital injured 9" → an attack that happened, reported by the target → critical
 - "Russia says its missiles destroyed a Ukrainian grain port" → an attack, reported by the attacker → critical
+- "In a drawn-out civil war, rebel drones are steadily emptying border towns" → feature on an ongoing pattern, not a specific new strike → high
+- "Inquiry finds radar gap let last week's drone strike hit base" → follow-up on an earlier strike, not a new attack → high
+- "Oil jumps and embassies protest after tanker attacks in the Red Sea" → market or diplomatic reaction to earlier attacks, not a new strike → high
 - "Guardian view on ceasefire: need real peace" → editorial → info
 - "Trump's obsession with energy" → opinion/analysis → info
 - "Man killed his estranged wife" → domestic crime → info
@@ -5955,7 +5977,9 @@ async function seedClassifyForVariant(variant, seenTitles) {
     // header ("LIVE: Iran-US war") are not new events, so they never page
     // realtime subscribers. The label keeps the classifier's call.
     const known = allTitles.get(title);
-    const notNewEvent = isRunningTally(title) || isLiveBlogTopicHeader(title, known?.sourceLabel || known?.source);
+    const notNewEvent = isRunningTally(title)
+      || isLiveBlogTopicHeader(title, known?.sourceLabel || known?.source)
+      || isNonEventAlertHeadline(title, known?.link, [known?.sourceLabel, known?.source]);
     const level = label === 'critical' && notNewEvent ? 'high' : label;
     if (level !== label && !cached) console.log(`[Classify] not a new event, alerts as high: ${title.slice(0, 120)}`);
     const meta = allTitles.get(title) ?? {
@@ -7598,16 +7622,17 @@ async function seedAirTrafficPoint() {
 }
 
 // ── National departure-collapse detector (scripts/shared/air-traffic-detector.cjs)
-// Baseline days are past and immutable, so each UTC day hash is read once and
-// kept, trimmed to the fields the detector reads. One key holds every market's
-// state, keyed by market code.
+// Baseline days are past and immutable, so each UTC day hash of both series is
+// read once and kept, trimmed to the fields the detector reads. One key holds
+// every market's state, keyed by market code.
 const AIR_TRAFFIC_DETECTOR_STATE_KEY = 'aviation:traffic:detector:v2';
 // The US-only state before markets. Read while v2 is absent, so a collapse
 // active across the upgrade keeps its onset and still gets its recovery.
 const AIR_TRAFFIC_DETECTOR_LEGACY_STATE_KEY = 'aviation:traffic:detector:v1';
 const AIR_TRAFFIC_DETECTOR_STATE_TTL_SECONDS = 7 * 86400;
 const AIR_TRAFFIC_DETECTOR_MAX_WINDOW = Math.max(...airTrafficDetector.MARKETS.map((m) => m.window));
-const airTrafficDetectorDays = new Map();
+const DETECTOR_SERIES = ['opensky', 'wingbits'];
+const airTrafficDetectorDays = Object.fromEntries(DETECTOR_SERIES.map((series) => [series, new Map()]));
 const DETECTOR_FIELDS = ['usSeen', 'usAirborne', 'euAirborne', airTrafficDetector.SIGNAL];
 
 function trimDetectorPoint(raw) {
@@ -7633,30 +7658,57 @@ function detectorBaselineDays(t) {
 
 async function loadDetectorBaseline(t) {
   const wanted = detectorBaselineDays(t);
-  for (const day of airTrafficDetectorDays.keys()) if (!wanted.includes(day)) airTrafficDetectorDays.delete(day);
-  const missing = wanted.filter((day) => !airTrafficDetectorDays.has(day));
+  const missing = [];
+  for (const series of DETECTOR_SERIES) {
+    const days = airTrafficDetectorDays[series];
+    for (const day of days.keys()) if (!wanted.includes(day)) days.delete(day);
+    for (const day of wanted) if (!days.has(day)) missing.push({ series, day });
+  }
   if (missing.length === 0) return true;
-  const prefix = AIR_TRAFFIC_SERIES.opensky.prefix;
-  const results = await upstashPipeline(missing.map((day) => ['HGETALL', `${prefix}:${day}`]));
+  const results = await upstashPipeline(missing.map(({ series, day }) => ['HGETALL', `${AIR_TRAFFIC_SERIES[series].prefix}:${day}`]));
   // A failed command must not be cached as an empty day, or the detector stays
-  // at insufficient-baseline until the day leaves the window.
-  if (!Array.isArray(results) || results.length !== missing.length || !results.every((r) => Array.isArray(r?.result))) return false;
-  missing.forEach((day, i) => {
+  // at insufficient-baseline until the day leaves the window. A failed Wingbits
+  // day is retried next bin and does not stop the detector: coverage uses the
+  // Wingbits weeks still loaded, or OpenSky's own baseline under two of them.
+  const needsOpensky = missing.some(({ series }) => series === 'opensky');
+  if (!Array.isArray(results) || results.length !== missing.length) return !needsOpensky;
+  const answered = (i) => Array.isArray(results[i]?.result);
+  if (missing.some(({ series }, i) => series === 'opensky' && !answered(i))) return false;
+  missing.forEach(({ series, day }, i) => {
+    if (!answered(i)) return;
     const flat = results[i].result;
     const points = new Map();
     for (let j = 0; j + 1 < flat.length; j += 2) {
       const point = trimDetectorPoint(flat[j + 1]);
       if (point) points.set(Number(flat[j]), point);
     }
-    airTrafficDetectorDays.set(day, points);
+    airTrafficDetectorDays[series].set(day, points);
   });
   return true;
 }
 
-const detectorPoint = (bin) => airTrafficDetectorDays.get(new Date(bin).toISOString().slice(0, 10))?.get(bin);
+const storedDetectorPoint = (series) => (bin) => airTrafficDetectorDays[series].get(new Date(bin).toISOString().slice(0, 10))?.get(bin);
+const detectorPoint = storedDetectorPoint('opensky');
+const detectorWingbitsPoint = storedDetectorPoint('wingbits');
+
+// Both loops tick at the same offset into a bin, and the Wingbits request
+// usually finishes after the OpenSky one. Without its point the window has no
+// Wingbits count and coverage falls back to the looser baseline floor, so the
+// detector waits for the same bin's Wingbits tick, bounded by one attempt.
+const WINGBITS_DETECTOR_WAIT_MS = 30_000;
+const wingbitsTicks = new Map();
+
+function waitForWingbitsTick(t) {
+  const tick = wingbitsTicks.get(t);
+  if (!tick) return undefined;
+  let timer;
+  const timeout = new Promise((resolve) => { timer = setTimeout(resolve, WINGBITS_DETECTOR_WAIT_MS / AIR_TRAFFIC_CLOCK_RATE); });
+  return Promise.race([tick, timeout]).finally(() => clearTimeout(timer));
+}
 
 async function runAirTrafficDetector(t) {
   try {
+    await waitForWingbitsTick(t);
     // The bins before t that the widest market window reads.
     const recentBins = Array.from({ length: AIR_TRAFFIC_DETECTOR_MAX_WINDOW - 1 }, (_, i) => t - (i + 1) * 300_000);
     const [stateRes, legacyRes, pointRes, wingbitsRes, ...recentRes] = (await upstashPipeline([
@@ -7665,6 +7717,7 @@ async function runAirTrafficDetector(t) {
       ['HGET', airTrafficDayKey(t, AIR_TRAFFIC_SERIES.opensky), String(t)],
       ['HGET', airTrafficDayKey(t, AIR_TRAFFIC_SERIES.wingbits), String(t)],
       ...recentBins.map((bin) => ['HGET', airTrafficDayKey(bin, AIR_TRAFFIC_SERIES.opensky), String(bin)]),
+      ...recentBins.map((bin) => ['HGET', airTrafficDayKey(bin, AIR_TRAFFIC_SERIES.wingbits), String(bin)]),
     ])) || [];
     // A failed read must not stand in for no state: during a collapse, the
     // next bin would start from normal and the recovery would never be sent.
@@ -7704,13 +7757,16 @@ async function runAirTrafficDetector(t) {
     const parse = (raw) => { try { return raw ? JSON.parse(raw) : undefined; } catch { return undefined; } };
     const point = parse(pointRes.result);
     const wingbits = parse(wingbitsRes?.result);
-    const recent = new Map(recentBins.map((bin, i) => [bin, trimDetectorPoint(recentRes[i]?.result)]));
+    const recentOf = (offset) => new Map(recentBins.map((bin, i) => [bin, trimDetectorPoint(recentRes[offset + i]?.result)]));
+    const recent = recentOf(0);
+    const recentWingbits = recentOf(recentBins.length);
     const getPoint = (bin) => recent.get(bin) ?? detectorPoint(bin);
+    const getWingbits = (bin) => recentWingbits.get(bin) ?? detectorWingbitsPoint(bin);
     const fmt = (v) => (Number.isFinite(v) ? v.toFixed(2) : '-');
     const next = { ...states };
     for (const market of airTrafficDetector.MARKETS) {
       const result = airTrafficDetector.evaluateCollapse(states[market.code] || null, {
-        t, point, wingbits, market, getPoint,
+        t, point, wingbits, market, getPoint, getWingbits,
         peakBaseline: airTrafficDetector.peakBaselineFor(t, detectorPoint, market),
       });
       const s = result.state;
@@ -7725,7 +7781,18 @@ async function runAirTrafficDetector(t) {
       }
       next[market.code] = s;
     }
-    await upstashSet(AIR_TRAFFIC_DETECTOR_STATE_KEY, next, AIR_TRAFFIC_DETECTOR_STATE_TTL_SECONDS);
+    if (!(await upstashSet(AIR_TRAFFIC_DETECTOR_STATE_KEY, next, AIR_TRAFFIC_DETECTOR_STATE_TTL_SECONDS))) {
+      console.warn('[AirTrafficDetector] state write failed');
+      return;
+    }
+    // The heartbeat advances only after a run saved state, so a detector that
+    // stops running or saving goes stale in health.
+    const health = airTrafficDetector.detectorHealth(next);
+    await upstashPipeline([
+      ['SET', airTrafficDetector.HEALTH_KEY, JSON.stringify({ fetchedAt: Date.now(), recordCount: health.judging, markets: health.markets, blind: health.blind }), 'EX', String(AIR_TRAFFIC_DETECTOR_STATE_TTL_SECONDS)],
+      ['SET', airTrafficDetector.HEALTH_ACTIVATION_KEY, '1'],
+    ]);
+    if (health.blind.length) console.warn(`[AirTrafficDetector] blind for ${airTrafficDetector.BLIND_ALERT_BINS}+ busy bins: ${health.blind.map((b) => `${b.market}(${b.bins})`).join(' ')}`);
   } catch (e) {
     console.warn('[AirTrafficDetector] error:', e?.message || e);
   }
@@ -7809,7 +7876,11 @@ async function attemptWingbitsTrafficPoint(fetchedAt) {
 }
 
 function seedWingbitsTrafficPoint() {
-  return seedTrafficSeries({ label: 'AirTrafficWingbits', series: AIR_TRAFFIC_SERIES.wingbits, attempt: attemptWingbitsTrafficPoint });
+  const t = airTrafficBinStart(Date.now());
+  const tick = seedTrafficSeries({ label: 'AirTrafficWingbits', series: AIR_TRAFFIC_SERIES.wingbits, attempt: attemptWingbitsTrafficPoint });
+  wingbitsTicks.set(t, tick.catch(() => {}));
+  for (const bin of wingbitsTicks.keys()) if (bin < t) wingbitsTicks.delete(bin);
+  return tick;
 }
 
 function startWingbitsTrafficLoop() {

@@ -598,6 +598,20 @@
       "removal_issue": null
     },
     {
+      "path": "api/oauth/revoke.ts",
+      "category": "external-protocol",
+      "reason": "OAuth 2.0 token revocation endpoint (RFC 7009). application/x-www-form-urlencoded request body and empty HTTP 200 response; shape fixed by the spec.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/oauth/ema-trusted-issuer.ts",
+      "category": "external-protocol",
+      "reason": "Claude Enterprise Managed Auth express setup endpoint. Claude PUTs {ema_issuer} with a single-use setup bearer token and reads {aud_tenant}; request and response shapes are fixed by Claude's connector protocol.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
       "path": "api/oauth/authorize-pro.ts",
       "category": "external-protocol",
       "reason": "OAuth 2.0 bounce-back from the apex /mcp-grant Clerk-protected consent flow (plan 2026-05-10-001 U5). GET-only edge handler that HMAC-verifies the signed grant, atomically consumes both `mcp-grant:<n>` and `oauth:nonce:<n>` Redis one-shots, issues a Convex `mcpProTokens` row, writes `oauth:code:<code>` with `{kind:'pro', userId, mcpTokenId, ...}`, and 302s to the registered redirect_uri. Response shape (HTML error pages + 302 redirect) is dictated by RFC 6749 — same external-protocol constraint as api/oauth/authorize.js.",
@@ -895,6 +909,13 @@
       "path": "api/internal/brief-why-matters.ts",
       "category": "internal-helper",
       "reason": "LLM-enrichment helper for the brief pipeline. Cron-triggered from Railway under RELAY_SHARED_SECRET bearer auth — never reached by dashboards, desktop, or partners. Request/response shape is an implementation detail of the brief renderer; modeling it as a generated service would publish internal cron plumbing as user-facing API surface. Same shape constraint as api/notify.ts (also cron-only).",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/internal/mcp.ts",
+      "category": "internal-helper",
+      "reason": "Owner-only read-only Streamable HTTP MCP server exposing experiment/acceptance readouts, daily digest archive, and typed admin diagnostics (entitlements, Sentry, seed health, Resend) behind dedicated INTERNAL_MCP_OWNER_TOKEN bearer auth. Intentionally isolated from the public /mcp server and never part of the versioned public API.",
       "owner": "@SebastienMelki",
       "removal_issue": null
     },

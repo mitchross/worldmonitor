@@ -486,7 +486,9 @@
     "panelCatCommodityEcon": "Ekonomija i trgovina",
     "panelCatHappyNews": "Dobre vijesti",
     "panelCatHappyPlanet": "Planet i pomoć",
-    "embed": "Ugradi"
+    "embed": "Ugradi",
+    "searchPlaceholder": "Pretraži državu, temu, oznaku, ploču…",
+    "searchMobilePlaceholder": "Pretraži državu, temu…"
   },
   "panels": {
     "liveNews": "Vijesti uživo",
@@ -534,6 +536,7 @@
     "etfFlows": "Tokovi Bitcoin fondova",
     "stablecoins": "Stablecoini",
     "deduction": "Odbitna Situacija",
+    "mediaPerspective": "Medijska perspektiva",
     "wsbTickerScanner": "Skener tickera WallStreetBets",
     "ucdpEvents": "Događaji Oružanih Sukoba",
     "giving": "Globalno Davanje",
@@ -749,7 +752,12 @@
       "flightNotFound": "Nijedna aktivna pozicija pronađena za {{callsign}}",
       "addPanel": "Dodaj",
       "sentAlerts": "Upozorenja poslana vama",
-      "sentAlertTime": "Poslano {{time}}"
+      "sentAlertTime": "Poslano {{time}}",
+      "trySearching": "Pokušajte pretražiti",
+      "searchAllIntel": "Pretraži sve podatke",
+      "countryBrief": "Sažetak zemlje",
+      "oilEnergy": "Nafta i energija",
+      "popularSearches": "Popularne pretrage"
     },
     "signal": {
       "title": "OBAVJEŠTAJNI NALAZ",
@@ -1445,7 +1453,15 @@
         "conflict": "Zona konflikta",
         "diseaseAlert": "Upozorenje na bolest",
         "diseaseWarning": "Upozorenje na bolest",
-        "diseaseWatch": "Praćenje bolesti"
+        "diseaseWatch": "Praćenje bolesti",
+        "resilienceVeryLow": "Otpornost: Vrlo niska",
+        "resilienceLow": "Otpornost: Niska",
+        "resilienceModerate": "Otpornost: Umjerena",
+        "resilienceHigh": "Otpornost: Visoka",
+        "resilienceVeryHigh": "Otpornost: Vrlo visoka",
+        "breakthrough": "Proboj",
+        "happyCountry": "Sretna zemlja",
+        "instabilityScale": "Ljestvica nestabilnosti"
       },
       "layerGuide": "Vodič slojeva",
       "layerWarningTitle": "Obavijest o performansama",
@@ -1517,7 +1533,21 @@
         "canadaAlerts": "Upozorenja Kanada",
         "notamAirspace": "NOTAM ograničenja zračnog prostora",
         "no2Activity": "Industrijska aktivnost",
-        "reservoirLevels": "Vodostaji"
+        "reservoirLevels": "Vodostaji",
+        "radiationWatch": "Nadzor radijacije",
+        "aircraftEmergencies": "Hitne situacije zrakoplova",
+        "resilienceScore": "Otpornost država",
+        "sanctions": "Sankcije",
+        "miningSites": "Rudnici",
+        "processingPlants": "Pogoni za preradu",
+        "commodityPorts": "Robne luke",
+        "webcams": "Web kamere uživo",
+        "diseaseOutbreaks": "Izbijanja bolesti",
+        "storageFacilities": "Skladišni objekti",
+        "fuelShortages": "Nestašice goriva",
+        "liveTankers": "Pozicije tankera uživo",
+        "hormuzBypass": "Obilazak Hormuza STS",
+        "aiLabs": "AI laboratoriji za istraživanje"
       },
       "tooltip": {
         "earthquake": "Zemljotres",
@@ -1551,7 +1581,93 @@
         "lastMonth": "prošli mjesec",
         "sourceUnhcrOdp": "Izvor: UNHCR-ov portal operativnih podataka",
         "displaced": "raseljeni",
-        "sourceIdmc": "Izvor: IDMC"
+        "sourceIdmc": "Izvor: IDMC",
+        "forecastTrack": "Prognozirana putanja",
+        "pastTrack": "Prošla putanja",
+        "forecastCone": "Prognozirani konus nesigurnosti",
+        "notObservedFootprint": "Nije promatrani otisak oluje",
+        "imdCyclone": "IMD ciklona",
+        "forecastWindRadii": "Prognoziran radijus vjetra {{threshold}} kt",
+        "imdSource": "India Meteorological Department · nije promatrani otisak",
+        "vsBaseline": "{{delta}} prema osnovici",
+        "notamClosure": "ZATVARANJE NOTAM",
+        "noNo2Region": "Nema regije s aktivnosti NO2",
+        "plantTypes": {
+          "smelter": "Topionik",
+          "refinery": "Rafinerija",
+          "separation": "Postrojenje za separaciju",
+          "processing": "Postrojenje za preradu"
+        },
+        "gpsJamming": "Ometanje GPS-a",
+        "trafficAnomaly": "Anomalija u prometu",
+        "positiveEvent": "Pozitivan događaj",
+        "happiness": "Sreća",
+        "noCiiData": "Nema podataka o nestabilnosti zemlje",
+        "noResilienceData": "Nema podataka o otpornosti",
+        "insufficientData": "Nedovoljno podataka",
+        "lowConfidence": "Niska pouzdanost",
+        "outsideHeadlineRanking": "Izvan glavne ljestvice",
+        "visualBand": "Vizualni razred",
+        "apiLevel": "API razina",
+        "renewable": "Obnovljivo",
+        "resolution": "Rezolucija",
+        "webcam": "Web-kamera",
+        "parties": "Strane",
+        "casualties": "Žrtve",
+        "escalation": "Eskalacija: {{score}}/5",
+        "usniInPort": "u luci, prema USNI",
+        "usniApprox": "približno, prema USNI",
+        "activity": "Aktivnost",
+        "ddosTarget": "DDoS meta: {{country}}",
+        "attackTrafficShare": "{{share}} napadačkog prometa",
+        "wildfire": "Šumski požar",
+        "fire": "Požar",
+        "brightness": "Sjaj",
+        "versus": "{{a}} naspram {{b}}",
+        "displacement": "Raseljavanje",
+        "refugees": "Izbjeglice",
+        "level": "Razina",
+        "launchFrequency": "Frekvencija lansiranja",
+        "avgDelay": "prosječno {{minutes}} min",
+        "noUcdpData": "Nema pronađenih UCDP podataka.",
+        "historyLoadFailed": "Nije moguće učitati povijest.",
+        "basesCount_one": "{{value}} baza",
+        "basesCount_few": "{{value}} baze",
+        "basesCount_other": "{{value}} baza",
+        "cases_one": "{{value}} slučaj",
+        "cases_few": "{{value}} slučaja",
+        "cases_other": "{{value}} slučajeva",
+        "sourcesReporting_one": "{{value}} izvor izvješćuje",
+        "sourcesReporting_few": "{{value}} izvora izvješćuju",
+        "sourcesReporting_other": "{{value}} izvora izvješćuje",
+        "webcamsCount_one": "{{value}} web-kamera",
+        "webcamsCount_few": "{{value}} web-kamere",
+        "webcamsCount_other": "{{value}} web-kamera",
+        "conflictEventsCount_one": "{{value}} sukobni događaj",
+        "conflictEventsCount_few": "{{value}} sukobna događaja",
+        "conflictEventsCount_other": "{{value}} sukobnih događaja",
+        "fatalitiesCount_one": "{{value}} smrtni slučaj",
+        "fatalitiesCount_few": "{{value}} smrtna slučaja",
+        "fatalitiesCount_other": "{{value}} smrtnih slučajeva",
+        "namedFinancialCenter": "Financijski centar {{name}}",
+        "climateTypes": {
+          "warm": "Anomalija topline",
+          "cold": "Anomalija hladnoće",
+          "wet": "Anomalija vlage",
+          "dry": "Anomalija suše",
+          "mixed": "Mješovita anomalija"
+        },
+        "renewableTypes": {
+          "solar": "Solarna energija",
+          "wind": "Energija vjetra",
+          "hydro": "Hidroenergija",
+          "geothermal": "Geotermalna energija"
+        },
+        "recoveryStatus": {
+          "recovered": "Oporavljena",
+          "recovering": "U oporavku",
+          "stabilized": "Stabilizirana"
+        }
       },
       "layerHelp": {
         "title": "Vodič slojeva mape",
@@ -1635,7 +1751,8 @@
           "canadaAlerts": "Pokrajinska upozorenja za javnu sigurnost iz Alberta Emergency Alert, B.C. Evacuation Orders and Alerts i SaskAlert.",
           "notamAirspace": "Privremena ograničenja letenja i ograničeni, opasni i zabranjeni zračni prostor prema FAA NOTAM-ima, koji su trenutno na snazi ili počinju u roku od 24 sata",
           "no2Activity": "Smjer NO2 aktivnosti iz Sentinel-5P za 167 zemalja i 32 industrijska klastera: najnoviji 56-dnevni prozor u odnosu na iste datume prethodnih godina, nakon mrtve zone od 10 %. Sadrži izmijenjene podatke Copernicus Sentinel.",
-          "reservoirLevels": "Razina vodene površine strateških akumulacija i jezera iz satelitskog lidara NASA ICESat-2, u usporedbi s uobičajenom razinom za mjesec. NASA objavljuje svaki prelet otprilike dva mjeseca nakon mjerenja."
+          "reservoirLevels": "Razina vodene površine strateških akumulacija i jezera iz satelitskog lidara NASA ICESat-2, u usporedbi s uobičajenom razinom za mjesec. NASA objavljuje svaki prelet otprilike dva mjeseca nakon mjerenja.",
+          "techAILabs": "Korporativni, sveučilišni, vladini i neprofitni AI laboratoriji za istraživanje"
         },
         "notes": {
           "timeAffects": "Utječe na: Zemljotresi, Vrijeme, Protesti, Prekidi"
@@ -1654,6 +1771,71 @@
         "exitShort": "Izlaz",
         "reset": "Resetiraj mjerenje",
         "exit": "Izlaz iz mjerenja"
+      },
+      "explainLayer": "Objasni sloj {{layer}}",
+      "timeRange": "Vremenski raspon",
+      "markerBudget": "{{shown}}/{{total}} oznaka",
+      "markerBudgetHint": "Prikazujem {{shown}} od {{total}} oznaka — najznačajnijih i onih najbližih trenutnom prikazu. Karta ograničava oznake po sloju kako bi interakcija ostala brža; pomicanjem ili zumiranjem možete vidjeti druge.",
+      "webcamMarker": "Oznaka",
+      "webcamModeToggle": "Promijeni stil oznake web-kamere",
+      "webcamIconMode": "način ikone",
+      "webcamEmojiMode": "način emoji",
+      "webcam": {
+        "openOnWindy": "Otvori na Windy ↗",
+        "poweredByWindy": "Pokreće Windy",
+        "previewUnavailable": "Pregled nije dostupan",
+        "loadingPreview": "Učitavanje pregleda…",
+        "loadingList": "Učitavanje popisa…",
+        "listFailed": "Nije moguće učitati popis web-kamera",
+        "countLoading_one": "{{value}} web-kamera — učitavanje…",
+        "countLoading_few": "{{value}} web-kamere — učitavanje…",
+        "countLoading_other": "{{value}} web-kamera — učitavanje…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Zračni prostor zatvoren",
+          "tfr": "Privremeno ograničenje leta",
+          "prohibited": "Zabranjeno područje",
+          "restricted": "Ograničeno područje",
+          "danger": "Opasno područje",
+          "military": "Područje vojnih operacija",
+          "reserved": "Rezervacija zračnog prostora",
+          "overflight": "Ograničenje preleta"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft iznad zemlje",
+        "anyAltitude": "Bilo koja visina",
+        "andHigher": "{{from}} i više",
+        "upTo": "Do {{to}}",
+        "groundTo": "Od zemlje do {{to}}",
+        "range": "{{from}} do {{to}}",
+        "at": "Na {{at}}",
+        "startsToday": "Počinje danas u {{time}}",
+        "startsOn": "Počinje {{date}}, {{time}}",
+        "permanent": "Trajno",
+        "todayAt": "danas u {{time}}",
+        "setTimesUntil": "U određenim vremenima do {{until}}",
+        "until": "Do {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Pojačavanje",
+          "weakening": "Slabljenje",
+          "unchanged": "Nepromijenjeno",
+          "pending": "Osnovna vrijednost u tijeku",
+          "excluded": "Nema očitanja"
+        },
+        "exclusions": {
+          "requestFailed": "Zahtjev izvoru neuspješan",
+          "baselineBackfillPending": "Osnovna vrijednost u popunjavanju",
+          "insufficientValidDays": "Nedovoljno validnih dana",
+          "insufficientBaselineYears": "Nedovoljno godina za osnovnu vrijednost"
+        },
+        "vsPriorYears": "{{state}} {{change}} u odnosu na prethodne godine",
+        "industrialCluster": "Industrijski klaster",
+        "country": "Država",
+        "kindLine": "{{kind}} · NO2 aktivnost",
+        "window": "{{start}} do {{end}} · {{days}} validnih dana"
       }
     },
     "cii": {
@@ -2427,10 +2609,8 @@
       "closePanel": "Zatvori ploču",
       "collapsePanel": "Sažmi ploču",
       "expandPanel": "Proširi ploču",
-      "addPanel": "Dodaj ploču"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Oznake na karti trenutno padaju na engleski za vijetnamski."
+      "addPanel": "Dodaj ploču",
+      "addPanelsMore": "Dodaj ploče (još {{count}})"
     },
     "internetDisruptions": {
       "noOutages": "Nema aktivnih prekida",
@@ -2751,7 +2931,7 @@
       "tagline": "plus WM Analyst, pravila upozorenja i MCP za Claude",
       "cta": "Nadogradi na Pro →",
       "dismiss": "Odbaci",
-      "promoBadge": "Črni petak",
+      "promoBadge": "Produženi Črni petak",
       "promoHeadline": "{{savings}}% popusta na Pro za prvu godinu",
       "promoTagline": "{{perMonth}} mjesečno umjesto {{monthly}}, naplaćeno godišnje. Otkazivanje bilo kada. Završava {{date}}.",
       "promoHeadlineYearlyOnly": "{{percent}}% popusta na Pro Godišnje za prvu godinu",
@@ -3465,6 +3645,69 @@
     "externalNavigation": {
       "blocked": "Vaš preglednik je blokirao novu karticu.",
       "openLink": "Otvori {{host}}"
+    },
+    "mediaPerspective": {
+      "tooltip": "Koje su vrste medija izvijestile o svakoj vijesti, koje nisu, i kako su mediji iz svake zemlje izvještavali o odabranoj zemlji.",
+      "tabStories": "Vijesti",
+      "tabCountries": "Zemlje",
+      "outletCount": "Mediji: {{count}}",
+      "headlineCount": "Naslovi: {{count}}",
+      "groups": {
+        "state": "Mediji povezani s državom",
+        "wire": "Novinske agencije",
+        "mainstream": "Veliki informativni mediji",
+        "official": "Vlada i službeni izvori",
+        "specialist": "Specijalizirani i analitički mediji",
+        "other": "Ostali ili neprovjereni mediji"
+      },
+      "loadingStories": "Učitavanje izvještavanja iz kanala vijesti…",
+      "noStories": "Nijedna vijest još nema izvještaje 3 ili više medija.",
+      "storyMethodCluster": "Svaka vijest grupira naslove iz jednog klastera vijesti. Prikazuju se samo vijesti o kojima su izvijestila 3 ili više različitih medija.",
+      "storyMethodGroups": "Grupe medija potječu s provjerenog popisa izvora WorldMonitora: najprije povezanost s državom, zatim vrsta medija.",
+      "storyMethodNoCoverage": "„Bez izvještaja” navodi grupe koje su izvijestile o drugim aktualnim vijestima, ali ne o ovoj.",
+      "storyMethodWording": "„Drukčija formulacija” označava naslov s nekoliko riječi koje nijedan drugi medij nije upotrijebio za istu vijest. Uspoređuju se samo naslovi na glavnom jeziku vijesti.",
+      "coveredBy": "Izvijestili",
+      "noCoverageFrom": "Bez izvještaja od",
+      "differentWording": "Drukčija formulacija",
+      "uniqueWords": "Riječi koje je upotrijebio samo ovaj medij: {{terms}}",
+      "chooseCountryPrompt": "Odaberite zemlju da vidite kako su o njoj izvještavali mediji iz svake zemlje.",
+      "readingCountry": "Čitanje izvještaja o zemlji {{country}}…",
+      "countryUnavailable": "Izvještaje o ovoj zemlji trenutačno nije moguće pročitati.",
+      "tryAgain": "Pokušaj ponovno",
+      "countryCovered": "Zemlja o kojoj se izvještava",
+      "chooseCountry": "Odaberite zemlju",
+      "outletsFrom": "Mediji iz",
+      "allCountries": "Sve zemlje",
+      "partial": "Neki kanali nisu učitani. Ovaj prikaz je djelomičan.",
+      "noOutletCovered": "Nijedan medij nije izvijestio o zemlji {{country}} u ovom razdoblju.",
+      "framingNotLabelled": "Okvir izvještavanja još nije označen.",
+      "outletCountry": "Zemlja medija: {{country}}",
+      "notRecorded": "Nije zabilježeno",
+      "audienceDomestic": "Domaća publika",
+      "audienceInternational": "Međunarodna publika",
+      "audienceUnknown": "Publika nije zabilježena",
+      "framing": "Okvir: {{counts}}",
+      "framingFavorable": "Naklonjen: {{count}}",
+      "framingNeutral": "Neutralan: {{count}}",
+      "framingCritical": "Kritičan: {{count}}",
+      "framingHostile": "Neprijateljski: {{count}}",
+      "framingUnlabeled": "Neoznačeno: {{count}}",
+      "noCoverageFromCountries": "Bez izvještaja medija iz",
+      "chooseRegionHint": "Odaberite odakle su mediji da vidite iz kojih zemalja nije bilo izvještaja.",
+      "unattributed": "Naslovi medija bez zabilježene matične zemlje: {{count}}.",
+      "countryMethodScope": "Naslovi iz posljednjih {{hours}} sati koji spominju {{country}}, grupirani prema matičnoj zemlji medija i publici kojoj se obraća.",
+      "countryMethodFeeds": "Pročitani kanali: {{cached}} od {{total}}.",
+      "countryMethodLabels": "Oznake okvira: {{method}}.",
+      "countryMethodNoLabels": "Oznake okvira: još nema.",
+      "howBuilt": "Kako je izrađen ovaj prikaz",
+      "upgrade": "Nadogradi na Pro",
+      "gateDescription": "Izvještavanje po zemljama dio je Pro paketa. Pogledajte kako su mediji iz svake zemlje izvještavali o bilo kojoj zemlji i odakle izvještaja nije bilo.",
+      "noOutletFromRegion": "Nijedan medij iz regije {{region}} nije izvijestio o zemlji {{country}} u ovom razdoblju.",
+      "intlOrganisations": "Međunarodne organizacije",
+      "checkingPlan": "Provjera vašeg paketa…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Graditelj Widgeta nije moguće otvoriti. Ponovno učitajte stranicu i pokušajte ponovno."
     }
   },
   "popups": {
@@ -3983,13 +4226,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI RANG",
-      "specialties": "SPECIJALIZACIJE"
+      "specialties": "SPECIJALIZACIJE",
+      "types": {
+        "global": "Globalni",
+        "regional": "Regionalni",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "VALUTA"
     },
     "commodityHub": {
-      "commodities": "ROBE"
+      "commodities": "ROBE",
+      "types": {
+        "exchange": "Burza",
+        "port": "Luka",
+        "refinery": "Rafinerija"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Povezani događaji"
@@ -4036,13 +4289,16 @@
       "unknown": "Nepoznato",
       "critical": "Kritično",
       "high": "Visoko",
+      "veryHigh": "Vrlo visoko",
       "medium": "Srednje",
       "low": "Nisko",
+      "veryLow": "Vrlo nisko",
       "elevated": "Povišeno",
       "normal": "Normalno",
       "spike": "Skok",
       "watch": "Praćenje",
-      "stable": "Stabilno"
+      "stable": "Stabilno",
+      "confirmed": "Potvrđeno"
     },
     "statusValues": {
       "active": "Aktivno",
@@ -4074,7 +4330,10 @@
       "operational": "U pogonu",
       "reduced": "Smanjen",
       "offline": "Izvan pogona",
-      "disputed": "Sporan"
+      "disputed": "Sporan",
+      "flowing": "Protok aktivan",
+      "cancelled": "Otkazano",
+      "closed": "Zatvoreno"
     },
     "aptTactics": {
       "reconnaissance": "Izviđanje",
@@ -4460,6 +4719,26 @@
         "death": "Smrti",
         "encounter": "Zabilježeni slučajevi"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Hitne vijesti",
+      "high": "Visoka aktivnost",
+      "elevated": "Povišena aktivnost",
+      "recent": "Nedavna spominjanja"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "KORPORATIVNI",
+        "academic": "AKADEMSKI",
+        "government": "VLADINI",
+        "nonprofit": "NEPROFITNI",
+        "industry": "INDUSTRIJSKI",
+        "researchInstitute": "ISTRAŽIVAČKI INSTITUT"
+      },
+      "founded": "OSNOVANO",
+      "parent": "MATIČNA ORGANIZACIJA",
+      "focusAreas": "PODRUČJA FOKUSA",
+      "labsCount": "{{count}} LABORATORIJA"
     }
   },
   "signals": {
@@ -4715,7 +4994,9 @@
         "lapsed": "Plan Pro za ovaj račun nije aktivan.",
         "unavailable": "Nije moguće dosegnuti World Monitor kako bi se provjerio ovaj ključ. Pokušajte ponovno kasnije."
       }
-    }
+    },
+    "productAnalytics": "Analitika proizvoda",
+    "productAnalyticsDesc": "Bilježimo prikaze stranica i korištenje funkcija kako bismo vidjeli što funkcionira. Kada ste prijavljeni, događaji sadrže vaš ID računa i plan. Isključite ovo da zaustavite sve analitike proizvoda; prijavljeni račun čuva izbor na svakom uređaju."
   },
   "premium": {
     "pro": "PRO",
@@ -5883,6 +6164,34 @@
           "removeSelf": "Ne možete ukloniti vlastito mjesto. Obratite se podršci za promjenu administratora.",
           "tooMany": "Pozovite do 10 osoba odjednom.",
           "rateLimited": "Poslali ste najveći dopušteni broj poziva u jednom danu. Pokušajte ponovno sutra."
+        },
+        "ema": {
+          "heading": "Prijava iz Claude-a",
+          "statusOn": "Uključeno",
+          "statusOff": "Isključeno",
+          "turnOn": "Uključi",
+          "turnOff": "Isključi",
+          "description": "S Enterprise Managed Auth sustavom, članovi vaše Claude organizacije povezuju World Monitor u Claude-u bez zasebne prijave. Samo prijave izdane od Claude-a; članovi dobivaju pristup samo za čitanje.",
+          "setupGuide": "Vodič za postavljanje",
+          "tenantId": "ID najmoprimca",
+          "copy": "Kopiraj",
+          "copied": "ID najmoprimca kopiran",
+          "copyFailed": "Nije bilo moguće kopirati ID najmoprimca",
+          "issuersLabel": "Pouzdani Claude izdavači",
+          "noIssuers": "Još nema izdavača. Kliknite „Connect” u postavkama automatskog povezivanja u Claude-u ili ovdje zalijepite URL Claude-ovog izdavača.",
+          "issuerLabel": "URL Claude-ovog izdavača",
+          "add": "Dodaj",
+          "added": "Izdavač dodan",
+          "removed": "Izdavač uklonjen",
+          "confirmRemove": "Prestati vjerovati izdavaču {{issuer}}? Članovi koji su se njime prijavili zadržavaju pristup do sat vremena.",
+          "confirmTurnOff": "Isključiti prijavu iz Claude-a? Članovi koji su se već prijavili zadržavaju pristup do sat vremena.",
+          "errors": {
+            "invalid": "Unesite URL Claude-ovog izdavača u obliku https://identity.anthropic.com/issuers/<issuer-id>.",
+            "inUse": "Drugi World Monitor račun već vjeruje ovom izdavaču. Kontaktirajte podršku.",
+            "limit": "Ovaj račun već vjeruje najvećem dopuštenom broju od 10 izdavača. Prvo uklonite jednog.",
+            "failed": "Nije bilo moguće ažurirati prijavu iz Claude-a. Pokušajte ponovno.",
+            "loadFailed": "Nije bilo moguće učitati postavke prijave iz Claude-a."
+          }
         }
       },
       "switchYearly": {
@@ -5914,6 +6223,13 @@
         "accountChangedTitle": "Račun je promijenjen",
         "accountChangedBody": "Nakon ovog izračuna promijenili ste račun. Ponovno započnite prijelaz s računa koji želite prebaciti na Pro Godišnje.",
         "unavailable": "Trenutačno ne možemo izračunati cijenu prijelaza. Pokušajte ponovno za nekoliko minuta ili pošaljite e-poštu na support@worldmonitor.app."
+      },
+      "dataExport": {
+        "heading": "Vaši podaci",
+        "desc": "Preuzmite JSON kopiju podataka koje ovaj račun sprema: profil, postavke, upozorenja, ključevi (bez tajni), zapisi o naplatama i povijest e-pošte.",
+        "button": "Preuzmi moje podatke",
+        "preparing": "Pripremam preuzimanje…",
+        "failed": "Preuzimanje nije uspjelo. Pokušajte ponovno ili napišite podršci s adrese e-pošte vašeg računa."
       }
     },
     "keywords": {

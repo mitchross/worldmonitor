@@ -413,7 +413,9 @@
     "panelCatCommodityEcon": "经济与贸易",
     "panelCatHappyNews": "好消息",
     "panelCatHappyPlanet": "地球与慈善",
-    "embed": "嵌入"
+    "embed": "嵌入",
+    "searchPlaceholder": "搜索国家、主题、股票、面板…",
+    "searchMobilePlaceholder": "搜索国家、主题…"
   },
   "panels": {
     "liveNews": "实时新闻",
@@ -456,6 +458,7 @@
     "etfFlows": "比特币基金流入流出",
     "stablecoins": "稳定币",
     "deduction": "推断局势",
+    "mediaPerspective": "媒体视角",
     "ucdpEvents": "UCDP冲突事件",
     "giving": "全球捐赠",
     "displacement": "难民与流离失所人口",
@@ -674,7 +677,12 @@
       "flightNotFound": "未找到 {{callsign}} 的实时位置",
       "addPanel": "添加",
       "sentAlerts": "发送给您的警报",
-      "sentAlertTime": "发送于 {{time}}"
+      "sentAlertTime": "发送于 {{time}}",
+      "trySearching": "尝试搜索",
+      "searchAllIntel": "搜索全部情报",
+      "countryBrief": "国家简报",
+      "oilEnergy": "石油与能源",
+      "popularSearches": "热门搜索"
     },
     "signal": {
       "title": "情报发现",
@@ -1283,7 +1291,15 @@
         "conflict": "冲突区域",
         "diseaseAlert": "疾病警报",
         "diseaseWarning": "疾病预警",
-        "diseaseWatch": "疾病监测"
+        "diseaseWatch": "疾病监测",
+        "resilienceVeryLow": "韧性：极低",
+        "resilienceLow": "韧性：低",
+        "resilienceModerate": "韧性：中等",
+        "resilienceHigh": "韧性：高",
+        "resilienceVeryHigh": "韧性：极高",
+        "breakthrough": "突破",
+        "happyCountry": "幸福国家",
+        "instabilityScale": "不稳定程度"
       },
       "layerGuide": "图层指南",
       "layerWarningTitle": "性能提示",
@@ -1355,7 +1371,21 @@
         "canadaAlerts": "加拿大警报",
         "notamAirspace": "NOTAM 空域限制",
         "no2Activity": "工业活动",
-        "reservoirLevels": "水位"
+        "reservoirLevels": "水位",
+        "radiationWatch": "辐射监测",
+        "aircraftEmergencies": "航空器紧急情况",
+        "resilienceScore": "国家韧性",
+        "sanctions": "制裁",
+        "miningSites": "矿场",
+        "processingPlants": "加工厂",
+        "commodityPorts": "大宗商品港口",
+        "webcams": "实时网络摄像头",
+        "diseaseOutbreaks": "疾病爆发",
+        "storageFacilities": "储存设施",
+        "fuelShortages": "燃料短缺",
+        "liveTankers": "油轮实时位置",
+        "hormuzBypass": "霍尔木兹绕行与过驳",
+        "aiLabs": "AI 研究实验室"
       },
       "tooltip": {
         "earthquake": "地震",
@@ -1389,7 +1419,81 @@
         "lastMonth": "上月",
         "sourceUnhcrOdp": "来源：联合国难民署业务数据门户",
         "displaced": "人流离失所",
-        "sourceIdmc": "来源：IDMC"
+        "sourceIdmc": "来源：IDMC",
+        "forecastTrack": "预报轨迹",
+        "pastTrack": "过往轨迹",
+        "forecastCone": "预报不确定性范围",
+        "notObservedFootprint": "非观测风暴足迹",
+        "imdCyclone": "IMD气旋",
+        "forecastWindRadii": "预报风速半径 {{threshold}} kt",
+        "imdSource": "印度气象部 · 非观测足迹",
+        "vsBaseline": "相比基准值 {{delta}}",
+        "notamClosure": "NOTAM关闭",
+        "noNo2Region": "无NO2活动监测区域",
+        "plantTypes": {
+          "smelter": "冶炼厂",
+          "refinery": "精炼厂",
+          "separation": "分离厂",
+          "processing": "加工厂"
+        },
+        "gpsJamming": "GPS干扰",
+        "trafficAnomaly": "交通异常",
+        "positiveEvent": "积极事件",
+        "happiness": "幸福度",
+        "noCiiData": "无国家不稳定性数据",
+        "noResilienceData": "无韧性数据",
+        "insufficientData": "数据不足",
+        "lowConfidence": "置信度低",
+        "outsideHeadlineRanking": "未进入主排行",
+        "visualBand": "视觉等级",
+        "apiLevel": "API级别",
+        "renewable": "可再生能源",
+        "resolution": "分辨率",
+        "webcam": "网络摄像头",
+        "parties": "参与方",
+        "casualties": "伤亡人数",
+        "escalation": "升级：{{score}}/5",
+        "usniInPort": "在港，根据USNI",
+        "usniApprox": "约略位置，根据USNI",
+        "activity": "活动",
+        "ddosTarget": "DDoS目标：{{country}}",
+        "attackTrafficShare": "攻击流量的 {{share}}",
+        "wildfire": "野火",
+        "fire": "火灾",
+        "brightness": "亮度",
+        "versus": "{{a}} 对比 {{b}}",
+        "displacement": "流离失所",
+        "refugees": "难民",
+        "level": "级别",
+        "launchFrequency": "发射频率",
+        "avgDelay": "平均 {{minutes}} 分钟",
+        "noUcdpData": "未找到 UCDP 数据。",
+        "historyLoadFailed": "无法加载历史记录。",
+        "namedFinancialCenter": "{{name}} 金融中心",
+        "basesCount_other": "{{value}} 个基地",
+        "cases_other": "{{value}} 例",
+        "sourcesReporting_other": "{{value}} 个信息源报告",
+        "webcamsCount_other": "{{value}} 个网络摄像头",
+        "conflictEventsCount_other": "{{value}} 起冲突事件",
+        "fatalitiesCount_other": "{{value}} 人丧生",
+        "climateTypes": {
+          "warm": "温暖异常",
+          "cold": "寒冷异常",
+          "wet": "潮湿异常",
+          "dry": "干燥异常",
+          "mixed": "混合异常"
+        },
+        "renewableTypes": {
+          "solar": "太阳能",
+          "wind": "风能",
+          "hydro": "水力发电",
+          "geothermal": "地热能"
+        },
+        "recoveryStatus": {
+          "recovered": "已恢复",
+          "recovering": "恢复中",
+          "stabilized": "已稳定"
+        }
       },
       "layerHelp": {
         "title": "地图图层指南",
@@ -1473,7 +1577,8 @@
           "canadaAlerts": "来自 Alberta Emergency Alert、B.C. 疏散令与警报及 SaskAlert 的省级公共安全警报",
           "notamAirspace": "FAA NOTAM 中的临时飞行限制和受限、危险及禁飞空域，当前生效或将在 24 小时内生效",
           "no2Activity": "Sentinel-5P NO2 活动方向，覆盖 167 个国家和 32 个工业集群：最新 56 天窗口与往年同期日期对比，经 10% 死区处理。包含经修改的 Copernicus Sentinel 数据。",
-          "reservoirLevels": "来自 NASA ICESat-2 卫星激光雷达的战略水库和湖泊水面水位，与该月的常年水位对比。NASA 在每次过境测量后约两个月发布数据。"
+          "reservoirLevels": "来自 NASA ICESat-2 卫星激光雷达的战略水库和湖泊水面水位，与该月的常年水位对比。NASA 在每次过境测量后约两个月发布数据。",
+          "techAILabs": "企业、大学、政府和非营利 AI 研究实验室"
         },
         "notes": {
           "timeAffects": "影响范围：地震、天气、抗议、中断"
@@ -1492,6 +1597,69 @@
         "exitShort": "退出",
         "reset": "重置测量",
         "exit": "退出测量"
+      },
+      "explainLayer": "解释 {{layer}} 图层",
+      "timeRange": "时间范围",
+      "markerBudget": "{{shown}}/{{total}} 标记",
+      "markerBudgetHint": "显示 {{shown}} 个标记，共 {{total}} 个 — 显示最重要的标记及当前视图附近的标记。地图对每个图层的标记数量进行了限制以保持交互响应；平移或缩放地图可显示其他标记。",
+      "webcamMarker": "标记",
+      "webcamModeToggle": "切换网络摄像头标记样式",
+      "webcamIconMode": "图标模式",
+      "webcamEmojiMode": "表情符号模式",
+      "webcam": {
+        "openOnWindy": "在 Windy 上打开 ↗",
+        "poweredByWindy": "由 Windy 提供",
+        "previewUnavailable": "预览不可用",
+        "loadingPreview": "加载预览…",
+        "loadingList": "加载列表…",
+        "listFailed": "加载网络摄像头列表失败",
+        "countLoading_other": "{{value}} 个网络摄像头 — 加载中…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "空域关闭",
+          "tfr": "临时飞行限制",
+          "prohibited": "禁区",
+          "restricted": "限制区",
+          "danger": "危险区",
+          "military": "军事活动区",
+          "reserved": "空域预留",
+          "overflight": "飞越限制"
+        },
+        "feet": "{{value}} 英尺",
+        "feetAboveGround": "地面以上 {{value}} 英尺",
+        "anyAltitude": "任何高度",
+        "andHigher": "{{from}} 及以上",
+        "upTo": "至 {{to}}",
+        "groundTo": "地面至 {{to}}",
+        "range": "{{from}} 至 {{to}}",
+        "at": "在 {{at}}",
+        "startsToday": "今天 {{time}} 开始",
+        "startsOn": "{{date}} {{time}} 开始",
+        "permanent": "永久",
+        "todayAt": "今天 {{time}}",
+        "setTimesUntil": "按设定时间至 {{until}}",
+        "until": "至 {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "增强",
+          "weakening": "减弱",
+          "unchanged": "未变化",
+          "pending": "基准待定",
+          "excluded": "无读数"
+        },
+        "exclusions": {
+          "requestFailed": "源请求失败",
+          "baselineBackfillPending": "基准回填待定",
+          "insufficientValidDays": "有效天数不足",
+          "insufficientBaselineYears": "基准年份不足"
+        },
+        "vsPriorYears": "{{state}} {{change}}（较往年）",
+        "industrialCluster": "工业集群",
+        "country": "国家",
+        "kindLine": "{{kind}} · NO2 活动",
+        "window": "{{start}} 至 {{end}} · 有效 {{days}} 天"
       }
     },
     "cii": {
@@ -2075,10 +2243,8 @@
       "closePanel": "关闭面板",
       "collapsePanel": "折叠面板",
       "expandPanel": "展开面板",
-      "addPanel": "添加面板"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "越南语地图标签目前回退为英语显示。"
+      "addPanel": "添加面板",
+      "addPanelsMore": "添加面板（还有 {{count}} 个）"
     },
     "serviceStatus": {
       "checkingServices": "正在检查服务...",
@@ -2655,7 +2821,7 @@
       "tagline": "另含WM Analyst、告警规则和适用于Claude的MCP",
       "cta": "升级到Pro →",
       "dismiss": "关闭",
-      "promoBadge": "黑色星期五",
+      "promoBadge": "黑色星期五延长",
       "promoHeadline": "Pro 首年立省 {{savings}}%",
       "promoTagline": "每月{{perMonth}}，而非{{monthly}}，按年计费。随时取消。优惠截止于{{date}}。",
       "promoHeadlineYearlyOnly": "Pro 年度版首年立省 {{percent}}%",
@@ -3346,6 +3512,69 @@
     "externalNavigation": {
       "blocked": "浏览器阻止了新标签页的打开。",
       "openLink": "打开 {{host}}"
+    },
+    "mediaPerspective": {
+      "tooltip": "哪些类型的媒体报道了每条新闻，哪些没有报道，以及各国媒体如何报道所选国家。",
+      "tabStories": "新闻",
+      "tabCountries": "国家",
+      "outletCount": "媒体：{{count}}",
+      "headlineCount": "标题：{{count}}",
+      "groups": {
+        "state": "国家关联媒体",
+        "wire": "通讯社",
+        "mainstream": "主流新闻媒体",
+        "official": "政府和官方来源",
+        "specialist": "专业和分析媒体",
+        "other": "其他或未审核媒体"
+      },
+      "loadingStories": "正在从新闻源加载报道…",
+      "noStories": "目前还没有被 3 家或更多媒体报道的新闻。",
+      "storyMethodCluster": "每条新闻汇集同一新闻聚类中的标题。只显示被 3 家或更多不同媒体报道的新闻。",
+      "storyMethodGroups": "媒体分组来自 WorldMonitor 审核过的来源列表：先看国家关联，再看媒体类型。",
+      "storyMethodNoCoverage": "“未报道”列出报道了其他当前新闻但没有报道这条新闻的分组。",
+      "storyMethodWording": "“措辞不同”标记使用了多个其他媒体在同一新闻中都没用过的词的标题。只比较新闻主要语言的标题。",
+      "coveredBy": "报道媒体",
+      "noCoverageFrom": "未报道：",
+      "differentWording": "措辞不同",
+      "uniqueWords": "仅此媒体使用的词：{{terms}}",
+      "chooseCountryPrompt": "选择一个国家，查看各国媒体如何报道它。",
+      "readingCountry": "正在读取{{country}}的报道…",
+      "countryUnavailable": "目前无法读取该国的报道。",
+      "tryAgain": "重试",
+      "countryCovered": "被报道国家",
+      "chooseCountry": "选择国家",
+      "outletsFrom": "媒体所在地",
+      "allCountries": "所有国家",
+      "partial": "部分新闻源未加载。此视图不完整。",
+      "noOutletCovered": "此期间没有媒体报道{{country}}。",
+      "framingNotLabelled": "报道框架尚未标注。",
+      "outletCountry": "媒体所在国：{{country}}",
+      "notRecorded": "未记录",
+      "audienceDomestic": "国内受众",
+      "audienceInternational": "国际受众",
+      "audienceUnknown": "受众未记录",
+      "framing": "报道框架：{{counts}}",
+      "framingFavorable": "正面：{{count}}",
+      "framingNeutral": "中立：{{count}}",
+      "framingCritical": "批评：{{count}}",
+      "framingHostile": "敌对：{{count}}",
+      "framingUnlabeled": "未标注：{{count}}",
+      "noCoverageFromCountries": "以下国家的媒体未报道：",
+      "chooseRegionHint": "选择媒体所在地，查看哪些国家没有报道。",
+      "unattributed": "来自未记录所在国的媒体的标题：{{count}}。",
+      "countryMethodScope": "过去 {{hours}} 小时内提及{{country}}的标题，按媒体所在国及其面向的受众分组。",
+      "countryMethodFeeds": "已读取新闻源：{{cached}} / {{total}}。",
+      "countryMethodLabels": "报道框架标注：{{method}}。",
+      "countryMethodNoLabels": "报道框架标注：暂无。",
+      "howBuilt": "此视图的构建方式",
+      "upgrade": "升级到 Pro",
+      "gateDescription": "按国家查看报道是 Pro 功能。查看各国媒体如何报道任意国家，以及哪些地方没有报道。",
+      "noOutletFromRegion": "此期间没有来自{{region}}的媒体报道{{country}}。",
+      "intlOrganisations": "国际组织",
+      "checkingPlan": "正在检查你的套餐…"
+    },
+    "widgetBuilder": {
+      "loadFailed": "无法打开小组件生成器。请刷新页面后重试。"
     }
   },
   "popups": {
@@ -3864,13 +4093,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI排名",
-      "specialties": "专业领域"
+      "specialties": "专业领域",
+      "types": {
+        "global": "全球",
+        "regional": "区域",
+        "offshore": "离岸"
+      }
     },
     "centralBank": {
       "currency": "货币"
     },
     "commodityHub": {
-      "commodities": "大宗商品"
+      "commodities": "大宗商品",
+      "types": {
+        "exchange": "交易所",
+        "port": "港口",
+        "refinery": "炼油厂"
+      }
     },
     "iranEvent": {
       "relatedEvents": "相关事件"
@@ -3917,13 +4156,16 @@
       "unknown": "未知",
       "critical": "危急",
       "high": "高",
+      "veryHigh": "非常高",
       "medium": "中",
       "low": "低",
+      "veryLow": "非常低",
       "elevated": "偏高",
       "normal": "正常",
       "spike": "激增",
       "watch": "关注",
-      "stable": "稳定"
+      "stable": "稳定",
+      "confirmed": "已确认"
     },
     "statusValues": {
       "active": "运行中",
@@ -3955,7 +4197,10 @@
       "operational": "运行中",
       "reduced": "减量运行",
       "offline": "停运",
-      "disputed": "有争议"
+      "disputed": "有争议",
+      "flowing": "输送中",
+      "cancelled": "已取消",
+      "closed": "已关闭"
     },
     "aptTactics": {
       "reconnaissance": "侦察",
@@ -4335,6 +4580,26 @@
         "death": "死亡",
         "encounter": "边境遭遇"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "突发新闻",
+      "high": "高活跃度",
+      "elevated": "活跃度上升",
+      "recent": "最近提及"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "企业",
+        "academic": "学术",
+        "government": "政府",
+        "nonprofit": "非营利",
+        "industry": "产业",
+        "researchInstitute": "研究所"
+      },
+      "founded": "成立于",
+      "parent": "所属机构",
+      "focusAreas": "关注领域",
+      "labsCount": "{{count}} 个实验室"
     }
   },
   "signals": {
@@ -4585,7 +4850,9 @@
         "lapsed": "账户的 Pro 计划未激活。",
         "unavailable": "无法连接到 World Monitor 来检查此密钥。请稍后重试。"
       }
-    }
+    },
+    "productAnalytics": "产品分析",
+    "productAnalyticsDesc": "记录页面浏览和功能使用情况，以便我们了解什么有效。登录后，事件会包含您的账户 ID 和套餐信息。关闭此选项可停止所有产品分析；已登录的账户会在每台设备上保留此选择。"
   },
   "contextMenu": {
     "openCountryBrief": "打开国家简报",
@@ -5799,6 +6066,34 @@
           "removeSelf": "您无法移除自己的席位。请联系支持团队更换管理员。",
           "tooMany": "一次最多邀请10个人。",
           "rateLimited": "您今天发送的邀请已达上限。请明天再试。"
+        },
+        "ema": {
+          "heading": "从 Claude 登录",
+          "statusOn": "已启用",
+          "statusOff": "已禁用",
+          "turnOn": "启用",
+          "turnOff": "禁用",
+          "description": "借助 Enterprise Managed Auth，您的 Claude 组织成员无需单独登录即可在 Claude 中连接 World Monitor。仅支持 Claude 颁发的登录；成员获得只读访问权限。",
+          "setupGuide": "设置指南",
+          "tenantId": "租户 ID",
+          "copy": "复制",
+          "copied": "租户 ID 已复制",
+          "copyFailed": "无法复制租户 ID",
+          "issuersLabel": "受信任的 Claude 颁发者",
+          "noIssuers": "暂无颁发者。在 Claude 的自动连接设置中点击“Connect”，或在此粘贴 Claude 颁发者 URL。",
+          "issuerLabel": "Claude 颁发者 URL",
+          "add": "添加",
+          "added": "颁发者已添加",
+          "removed": "颁发者已移除",
+          "confirmRemove": "停止信任 {{issuer}}？通过该颁发者登录的成员可保持访问权限长达一小时。",
+          "confirmTurnOff": "禁用从 Claude 登录？已登录的成员可保持访问权限长达一小时。",
+          "errors": {
+            "invalid": "请输入格式为 https://identity.anthropic.com/issuers/<issuer-id> 的 Claude 颁发者 URL。",
+            "inUse": "另一个 World Monitor 账户已信任此颁发者。请联系支持。",
+            "limit": "此账户已信任最多 10 个颁发者。请先移除一个。",
+            "failed": "无法更新“从 Claude 登录”设置。请重试。",
+            "loadFailed": "无法加载“从 Claude 登录”设置。"
+          }
         }
       },
       "switchYearly": {
@@ -5830,6 +6125,13 @@
         "accountChangedTitle": "账户已更改",
         "accountChangedBody": "您在获取此报价后切换了账户。请在要切换到 Pro 年度版的账户中重新开始切换。",
         "unavailable": "我们目前无法计算此次切换的价格。请几分钟后重试，或发送邮件至 support@worldmonitor.app。"
+      },
+      "dataExport": {
+        "heading": "您的数据",
+        "desc": "下载此账户存储的数据的 JSON 副本：个人资料、偏好设置、提醒、密钥（不含机密凭据）、账单记录和电子邮件历史记录。",
+        "button": "下载我的数据",
+        "preparing": "准备下载中…",
+        "failed": "下载失败。请重试，或从您的账户邮箱与支持团队联系。"
       }
     },
     "keywords": {

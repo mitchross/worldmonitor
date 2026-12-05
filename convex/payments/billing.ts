@@ -18,7 +18,7 @@ import { APIConnectionTimeoutError, DodoPayments } from "dodopayments";
 import type { Subscription as DodoSubscription } from "dodopayments/resources/subscriptions";
 import type { Doc, Id } from "../_generated/dataModel";
 import { resolveUserId, requireUserId } from "../lib/auth";
-import { getFeaturesForPlan } from "../lib/entitlements";
+import { getFeaturesForPlan, mergeEntitlementFeatures, rowFeatures } from "../lib/entitlements";
 import { ANON_ID_V4_REGEX, verifyAnonClaimToken } from "../lib/identitySigning";
 import { ResendSendError, sendResendEmail } from "../lib/resendEmail";
 import { findEmailSuppression } from "../emailSuppressions";
@@ -27,6 +27,7 @@ import { proActivationStepIdValidator } from "../constants";
 import { EMAIL_AMBER, emailButton, emailCard, emailFrame, emailHeading, emailNote, emailParagraph, escapeEmailHtml } from "../../shared/email-frame";
 import {
   accessEndAt,
+  addonPlansBeside,
   billingDeletionForUser,
   failedRenewalAccessEndsAt,
   handleSubscriptionCancelled,
@@ -829,13 +830,16 @@ export const confirmProActivationPresentation = mutation({
   },
 });
 
-// One progress write per allowed step, plus one extra for a mid-flow
-// permission denial (the alerts step flushes its `blocked` outcome the instant
-// the browser refuses, before the user advances past it — #5617), plus one
-// final write on exit. Keep the cap derived from the same validator used by the
-// mutation and schema so their accepted step set cannot drift from this bound.
+// One progress write per allowed step, plus one for the client-only About-you
+// step (#10043: the wizard records progress when it resolves, though its
+// outcome is never persisted), plus one extra for a mid-flow permission denial
+// (the alerts step flushes its `blocked` outcome the instant the browser
+// refuses, before the user advances past it — #5617), plus one final write on
+// exit. Keep the cap derived from the same validator used by the mutation and
+// schema so their accepted step set cannot drift from this bound.
+const CLIENT_ONLY_PRO_ACTIVATION_STEP_COUNT = 1;
 const MAX_PRO_ACTIVATION_OUTCOME_REVISION =
-  proActivationStepIdValidator.members.length + 2;
+  proActivationStepIdValidator.members.length + CLIENT_ONLY_PRO_ACTIVATION_STEP_COUNT + 2;
 const MAX_PRO_ACTIVATION_SESSION_FUTURE_SKEW_MS = 5 * 60 * 1000;
 // Bounds the per-row list of skew-refused nonces; one subscription sees a
 // handful of day-0 sessions, so older entries are dropped first.
@@ -1331,7 +1335,7 @@ export const getOnDemandRenewalFallbackState = internalQuery({
 
     // accessEndAt, not currentPeriodEnd: a failed renewal's unpaid month must
     // not come back through this fallback after its access grace.
-    const currentSubscription = subscriptions
+    const currentSubscriptions = subscriptions
       .filter((subscription) =>
         accessEndAt(subscription) >= args.now &&
         (
@@ -1345,7 +1349,12 @@ export const getOnDemandRenewalFallbackState = internalQuery({
           { planKey: b.planKey, validUntil: accessEndAt(b) },
           { planKey: a.planKey, validUntil: accessEndAt(a) },
         ),
-      )[0];
+      );
+    const currentSubscription = currentSubscriptions[0];
+    const coverage = currentSubscriptions.map((s) => ({ planKey: s.planKey, currentPeriodEnd: accessEndAt(s) }));
+    const currentAddonPlanKeys = coverage.length > 0
+      ? addonPlansBeside(coverage[0]!, coverage).map((addon) => addon.planKey)
+      : [];
 
     const recentCutoff = args.now - ON_DEMAND_RENEWAL_RECENT_WINDOW_MS;
     const strongestRecentlyStaleSubscription = subscriptions
@@ -1365,7 +1374,11 @@ export const getOnDemandRenewalFallbackState = internalQuery({
       currentEntitlement: currentSubscription
         ? {
             planKey: currentSubscription.planKey,
-            features: getFeaturesForPlan(currentSubscription.planKey),
+            features: mergeEntitlementFeatures(
+              currentSubscription.planKey,
+              getFeaturesForPlan(currentSubscription.planKey),
+              currentAddonPlanKeys,
+            ),
             validUntil: accessEndAt(currentSubscription),
           }
         : null,
@@ -3168,8 +3181,11 @@ export const getActiveSubscription = internalQuery({
  * duplicate-subscription dialog and be routed to the billing portal (where
  * the #4634 Dodo collection upgrade lives) — NOT be sold a second
  * concurrent API subscription ($99.99 + $249.99 double-billing; PR #4946
- * review). Pro ↔ API cross-line purchases remain deliberately allowed —
- * they are complementary products.
+ * review). Pro ↔ API cross-line purchases remain deliberately allowed: the
+ * entitlement grants what both plans include (recomputeEntitlementFromAllSubs
+ * stores the second plan as an add-on), so a Pro Business holder who buys an
+ * API plan keeps the desktop keys, priority support and travel risk
+ * assessment beside the API (#11512).
  *
  * pro_business joins the `pro` family for the same reason: Pro Business is
  * a strictly-larger Pro, so holding both is always double-billing ($39.99 +
@@ -4070,6 +4086,7 @@ export type ProBusinessUpgradeRefusal =
   | "ALREADY_PRO_ANNUAL"
   | "ALREADY_API_PLAN"
   | "PRO_CANCEL_SCHEDULED"
+  | "UPGRADE_IN_PROGRESS"
   | "ACCOUNT_DELETION_IN_PROGRESS";
 
 export type ProBusinessUpgradeCandidate =
@@ -4159,8 +4176,11 @@ function selectProAnnualSwitchCandidate(
 /**
  * Individual Pro → API Starter. An account that already covers an API plan
  * (API Starter, API Business or Enterprise) has the API already, so it needs
- * to cancel Pro, not switch it. Pro Business is not a source, and an account
- * holding it alongside Pro is left alone. Otherwise the Pro Business rules
+ * to cancel Pro, not switch it. Pro Business is not a source: API Starter
+ * lacks its desktop keys, priority support and travel risk assessment, so a
+ * Pro Business holder buys the API as a second plan and keeps both plans'
+ * features (#11512). An account holding Pro Business alongside Pro is left
+ * alone. Otherwise the Pro Business rules
  * apply: only an ACTIVE, non-cancelling individual Pro qualifies.
  */
 function selectApiStarterSwitchCandidate(
@@ -4269,7 +4289,17 @@ export const getProBusinessUpgradeCandidate = internalQuery({
       .query("subscriptions")
       .withIndex("by_userId", (q) => q.eq("userId", args.userId))
       .take(50);
-    return selectPlanChangeCandidate(args.kind ?? "pro_business", subs, Date.now());
+    const now = Date.now();
+    const candidate = selectPlanChangeCandidate(args.kind ?? "pro_business", subs, now);
+    if (!candidate.ok) return candidate;
+    const claim = await ctx.db
+      .query("proBusinessUpgradeClaims")
+      .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", candidate.dodoSubscriptionId))
+      .first();
+    if (claim && now - claim.claimedAt < PRO_BUSINESS_UPGRADE_CLAIM_TTL_MS) {
+      return { ok: false, reason: "UPGRADE_IN_PROGRESS" };
+    }
+    return candidate;
   },
 });
 
@@ -4305,7 +4335,30 @@ export type ProBusinessUpgradeResult =
       /** The offer is running, but this quote is at list price. */
       offerNotApplied?: true;
     }
-  | { kind: "upgraded"; fromPlanKey: string; toPlanKey: string };
+  | { kind: "upgraded"; fromPlanKey: string; toPlanKey: string }
+  /**
+   * API Starter previews only: the account has no Pro to switch, so the
+   * caller sells API Starter as a new plan. Every API Starter checkout asks
+   * first, so this is an answer, not an error.
+   */
+  | { kind: "not_switchable"; reason: ApiStarterNotSwitchableReason }
+  /**
+   * Pro Business / Pro Yearly previews only: a plan change is already pending
+   * on this subscription (either a live local claim or Dodo HTTP 409). Returned
+   * as a value rather than throwing ConvexError so concurrent previews do not
+   * page Sentry as uncaught action failures; the HTTP relay maps it to 409
+   * UPGRADE_IN_PROGRESS. API Starter previews still throw UPGRADE_IN_PROGRESS
+   * so older clients never mistake a non-quote reply for "buy a new plan".
+   */
+  | { kind: "in_progress" };
+
+/** Refusals that mean "buy API Starter normally". PRO_CANCEL_SCHEDULED is not one: that Pro must be resumed first. */
+export type ApiStarterNotSwitchableReason = "NO_UPGRADEABLE_PRO" | "ALREADY_API_PLAN" | "ACCOUNT_DELETION_IN_PROGRESS";
+const API_STARTER_NOT_SWITCHABLE: ReadonlySet<string> = new Set<ApiStarterNotSwitchableReason>([
+  "NO_UPGRADEABLE_PRO",
+  "ALREADY_API_PLAN",
+  "ACCOUNT_DELETION_IN_PROGRESS",
+]);
 
 /** Charged now; the change restarts the billing period on the upgrade day. A failed charge keeps the Pro plan. */
 const PRO_BUSINESS_CHANGE_PARAMS = {
@@ -4323,7 +4376,8 @@ const PRO_BUSINESS_UPGRADE_TIMEOUT_MS = 15_000;
 const PLAN_CHANGE_CONFIRM_READ_TIMEOUT_MS = 6_000;
 /**
  * A confirm's longest run: the reads, then changePlan at its own timeout,
- * which is never cut short. The /pro relay aborts at 23 s
+ * which is never cut short. The wait for the charge's outcome after changePlan
+ * uses whatever this window has left. The /pro relay aborts at 23 s
  * (PLAN_CHANGE_RELAY_ABORT_MS in api/_plan-change-relay.ts, under the Edge
  * runtime's 25 s first-response cap), so this leaves 2 s for Convex and the
  * hop. Otherwise a switch that went through could be reported as failed.
@@ -4431,6 +4485,90 @@ export async function runProBusinessUpgrade(
   return runPlanChange(ctx, userId, { confirm, kind: "pro_business" });
 }
 
+/** Between outcome reads after changePlan. Dodo settled the charge about 5 s after the call in production. */
+const PLAN_CHANGE_OUTCOME_POLL_MS = 1_500;
+/** The outcome window opens this long before changePlan, for clock skew between Convex and Dodo. */
+const PLAN_CHANGE_PAYMENT_SKEW_MS = 2_000;
+const DECLINED_PAYMENT_STATUSES: ReadonlySet<string> = new Set(["failed", "cancelled"]);
+
+type PlanChangeOutcome = "applied" | "payment_failed" | "unconfirmed";
+
+/** Lists the subscription's payments created since `since`, the window the outcome wait reads. */
+function listPlanChangePayments(
+  client: Pick<DodoPayments, "payments">,
+  dodoSubscriptionId: string,
+  since: string,
+  options: { timeout: number },
+) {
+  return client.payments.list({ subscription_id: dodoSubscriptionId, created_at_gte: since }, options);
+}
+
+/**
+ * Waits, until `deadline`, for Dodo to settle a change it accepted: the
+ * subscription on the target product or a succeeded charge means it applied; a
+ * declined charge means the old plan stays. A read that fails is retried on the
+ * next poll; neither signal by the deadline is "unconfirmed".
+ *
+ * `priorPaymentIds` are the payments already in the window before changePlan
+ * went out: an earlier attempt's decline or a renewal that settled just
+ * before. Neither is this attempt's result, so both checks skip them. When the pre-send read failed (null), a
+ * decline cannot be told apart from an earlier one, so only success or the
+ * deadline answers.
+ */
+async function awaitPlanChangeOutcome(
+  client: Pick<DodoPayments, "subscriptions" | "payments">,
+  dodoSubscriptionId: string,
+  toProductId: string,
+  since: string,
+  priorPaymentIds: ReadonlySet<string> | null,
+  deadline: number,
+): Promise<PlanChangeOutcome> {
+  for (;;) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) return "unconfirmed";
+    const options = { timeout: Math.min(PLAN_CHANGE_CONFIRM_READ_TIMEOUT_MS, remainingMs) };
+    const [subscription, payments] = await Promise.allSettled([
+      client.subscriptions.retrieve(dodoSubscriptionId, options),
+      listPlanChangePayments(client, dodoSubscriptionId, since, options),
+    ]);
+    if (subscription.status === "fulfilled" && subscription.value?.product_id === toProductId) return "applied";
+    if (payments.status === "fulfilled") {
+      // Payments listed before the send belong to earlier charges, whatever their status.
+      const items = (payments.value?.items ?? []).filter((p) =>
+        !(priorPaymentIds !== null && typeof p.payment_id === "string" && priorPaymentIds.has(p.payment_id)));
+      if (items.some((p) => p.status === "succeeded")) return "applied";
+      const declined = priorPaymentIds !== null &&
+        items.some((p) => DECLINED_PAYMENT_STATUSES.has(String(p.status ?? "")));
+      if (declined) return "payment_failed";
+    }
+    const waitMs = Math.min(PLAN_CHANGE_OUTCOME_POLL_MS, deadline - Date.now());
+    if (waitMs <= 0) return "unconfirmed";
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
+}
+
+/**
+ * True when Dodo refused a plan change or preview with HTTP 409 because a
+ * previous plan change's payment is still pending on this subscription.
+ * Observed live on subscriptions.previewChangePlan (2026-12-05):
+ * status 409, message "409 A pending plan change already exists for this
+ * subscription. Please wait for the current payment to complete."
+ */
+export function isPendingPlanChangeConflict(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false;
+  const status = (err as { status?: unknown }).status;
+  if (status !== 409) return false;
+  const body = (err as { error?: unknown }).error;
+  const code = typeof body === "object" && body !== null ? (body as { code?: unknown }).code : undefined;
+  if (typeof code === "string" && /^(?:PENDING_PLAN_CHANGE|PLAN_CHANGE_IN_PROGRESS)/i.test(code)) return true;
+  const bodyMessage = typeof body === "object" && body !== null ? (body as { message?: unknown }).message : undefined;
+  const message = [
+    err instanceof Error ? err.message : "",
+    typeof bodyMessage === "string" ? bodyMessage : "",
+  ].join(" ");
+  return /pending plan change/i.test(message);
+}
+
 /** Change-plan body: the shared params, plus the promotion's code when the quote carries it. */
 function planChangeParams(toProductId: string, discountCode: string | null) {
   return {
@@ -4468,6 +4606,8 @@ export async function runPlanChange(
   },
 ): Promise<ProBusinessUpgradeResult> {
   const { confirm, kind } = args;
+  // The confirm's whole window, the outcome wait included, counts from here.
+  const confirmStartedAt = Date.now();
   const spec = PLAN_CHANGE_SPECS[kind];
   const previewDeadline = Date.now() + PLAN_CHANGE_PREVIEW_BUDGET_MS;
   if (spec.confirmEchoesDiscounted && confirm && typeof args.discounted !== "boolean") {
@@ -4491,6 +4631,12 @@ export async function runPlanChange(
     { userId, kind },
   );
   if (!candidate.ok) {
+    if (kind === "api_starter" && !confirm && API_STARTER_NOT_SWITCHABLE.has(candidate.reason)) {
+      return { kind: "not_switchable", reason: candidate.reason as ApiStarterNotSwitchableReason };
+    }
+    if (!confirm && candidate.reason === "UPGRADE_IN_PROGRESS" && kind !== "api_starter") {
+      return { kind: "in_progress" };
+    }
     throw new ConvexError({ kind: candidate.reason });
   }
   const admitted = await ctx.runMutation(internal.payments.billing.admitProBusinessUpgrade, {
@@ -4572,6 +4718,16 @@ export async function runPlanChange(
         ...(promo && !discounted ? { offerNotApplied: true as const } : {}),
       };
     } catch (err) {
+      if (isPendingPlanChangeConflict(err)) {
+        console.warn(
+          `[billing] Dodo change-plan preview conflict for subscription ${candidate.dodoSubscriptionId}:`,
+          err instanceof Error ? err.message : String(err),
+        );
+        if (kind !== "api_starter") {
+          return { kind: "in_progress" };
+        }
+        throw new ConvexError({ kind: "UPGRADE_IN_PROGRESS" });
+      }
       console.error(
         `[billing] Dodo change-plan preview failed for subscription ${candidate.dodoSubscriptionId}:`,
         err instanceof Error ? err.message : String(err),
@@ -4587,6 +4743,8 @@ export async function runPlanChange(
   const sentDiscountCode = args.discounted === true && promo ? promo.discountCode : null;
   const params = planChangeParams(candidate.toProductId, sentDiscountCode);
 
+  // Everything the confirm does, from action entry to the outcome wait, fits this window.
+  const confirmDeadline = confirmStartedAt + PLAN_CHANGE_CONFIRM_WORST_CASE_MS;
   const claimed = await ctx.runMutation(internal.payments.billing.claimProBusinessUpgrade, {
     dodoSubscriptionId: candidate.dodoSubscriptionId,
     now: Date.now(),
@@ -4597,17 +4755,23 @@ export async function runPlanChange(
   }
 
   let changePlanSent = false;
+  let paymentsSince = "";
+  let priorPaymentIds: Set<string> | null = null;
   try {
     // The reads before changePlan run side by side, so together they fit the
     // one 15 s window the retrieve alone used. changePlan keeps its own
     // timeout: a change in flight is never cut short.
     const readOptions = { timeout: PLAN_CHANGE_CONFIRM_READ_TIMEOUT_MS };
-    const [remoteRead, recheck] = await Promise.allSettled([
+    // The outcome window opens a little before the send, for clock skew; the
+    // payments already in it belong to earlier attempts.
+    paymentsSince = new Date(Date.now() - PLAN_CHANGE_PAYMENT_SKEW_MS).toISOString();
+    const [remoteRead, recheck, priorPayments] = await Promise.allSettled([
       client.subscriptions.retrieve(candidate.dodoSubscriptionId, readOptions),
       // The same body as the changePlan below, so the re-checked charge is the one it would make.
       acceptedCharge
         ? client.subscriptions.previewChangePlan(candidate.dodoSubscriptionId, params, readOptions)
         : Promise.resolve(null),
+      listPlanChangePayments(client, candidate.dodoSubscriptionId, paymentsSince, readOptions),
     ]);
     if (remoteRead.status === "rejected") throw remoteRead.reason;
     const remote = remoteRead.value;
@@ -4646,6 +4810,13 @@ export async function runPlanChange(
         throw new ConvexError({ kind: "CHARGE_CHANGED" });
       }
     }
+    if (priorPayments.status === "fulfilled") {
+      priorPaymentIds = new Set(
+        (priorPayments.value?.items ?? [])
+          .map((p) => p.payment_id)
+          .filter((id): id is string => typeof id === "string"),
+      );
+    }
     changePlanSent = true;
     await client.subscriptions.changePlan(candidate.dodoSubscriptionId, params);
   } catch (err) {
@@ -4663,6 +4834,13 @@ export async function runPlanChange(
     }
     // CHARGE_CHANGED: nothing was sent, and the client re-quotes the new amount.
     if (err instanceof ConvexError) throw err;
+    if (isPendingPlanChangeConflict(err)) {
+      console.warn(
+        `[billing] Dodo change-plan conflict for subscription ${candidate.dodoSubscriptionId}:`,
+        err instanceof Error ? err.message : String(err),
+      );
+      throw new ConvexError({ kind: "UPGRADE_IN_PROGRESS" });
+    }
     console.error(
       `[billing] Dodo change-plan failed for subscription ${candidate.dodoSubscriptionId}:`,
       err instanceof Error ? err.message : String(err),
@@ -4673,6 +4851,38 @@ export async function runPlanChange(
       throw new ConvexError({ kind: "PROMO_CODE_REJECTED" });
     }
     throw new ConvexError({ kind: "DODO_PLAN_CHANGE_ERROR" });
+  }
+  // changePlan answers before Dodo charges the card, and with
+  // on_payment_failure=prevent_change a declined charge leaves the old plan.
+  const outcome = await awaitPlanChangeOutcome(
+    client,
+    candidate.dodoSubscriptionId,
+    candidate.toProductId,
+    paymentsSince,
+    priorPaymentIds,
+    confirmDeadline,
+  );
+  if (outcome === "payment_failed") {
+    // Nothing changed, so the user may fix the card and confirm again at once.
+    await ctx.runMutation(internal.payments.billing.releaseProBusinessUpgrade, {
+      dodoSubscriptionId: candidate.dodoSubscriptionId,
+    });
+    console.warn(JSON.stringify({
+      event: "plan_change_payment_failed",
+      kind,
+      fromPlanKey: candidate.fromPlanKey,
+      toPlanKey: candidate.toPlanKey,
+    }));
+    throw new ConvexError({ kind: "PLAN_CHANGE_PAYMENT_FAILED" });
+  }
+  if (outcome === "unconfirmed") {
+    // The charge may still land, so the claim holds until its TTL. The success
+    // copy already says the plan changes once the payment confirms.
+    console.warn(JSON.stringify({
+      event: "plan_change_unconfirmed",
+      kind,
+      subscription: candidate.dodoSubscriptionId,
+    }));
   }
   console.log(JSON.stringify({
     event: spec.appliedEvent,
@@ -5194,7 +5404,7 @@ export const claimSubscription = mutation({
           {
             userId: realUserId,
             planKey: recomputedEntitlement.planKey,
-            features: recomputedEntitlement.features,
+            features: rowFeatures(recomputedEntitlement, Date.now()),
             validUntil: recomputedEntitlement.validUntil,
           },
         );
@@ -5480,7 +5690,7 @@ export const endSubscriptionCoverageNow = internalMutation({
         {
           userId: sub.userId,
           planKey: entitlementAfter.planKey,
-          features: entitlementAfter.features,
+          features: rowFeatures(entitlementAfter, Date.now()),
           validUntil: entitlementAfter.validUntil,
         },
       );

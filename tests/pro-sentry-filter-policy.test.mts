@@ -1086,11 +1086,12 @@ describe('policy wiring', () => {
     // only once that entry carries its own licence scan and suppression tests
     // (WORLDMONITOR-127 took it from 19 to 20, WORLDMONITOR-11B from 20 to 21,
     // WORLDMONITOR-185 from 21 to 22, WORLDMONITOR-10B from 22 to 23,
-    // WORLDMONITOR-1G0 from 26 to 27).
+    // WORLDMONITOR-1G0 from 26 to 27, the #11671 Clerk UMD load failure from
+    // 27 to 28).
     // Raising it by more than one per entry, or ahead of an entry, defeats
     // the deliberation this red is here to force.
     assert.ok(
-      MARKETING_IGNORE_ERRORS.length < 27,
+      MARKETING_IGNORE_ERRORS.length < 28,
       `marketing array must stay a vetted subset, got ${MARKETING_IGNORE_ERRORS.length}`,
     );
   });
@@ -1793,8 +1794,9 @@ describe('MARKETING_IGNORE_ERRORS — Clerk SDK network failure (WORLDMONITOR-12
   });
 
   it('is not reachable through marketingBeforeSend, which is why it needs an entry', () => {
-    // Clerk's chunk lives under /pro/assets/, so the frame counts as
-    // first-party and the value is an `Error`, not a `TypeError`.
+    // The 12W event's frame was the bundled Clerk chunk under /pro/assets/
+    // (before #11671), so it counted as first-party, and the value is an
+    // `Error`, not a `TypeError`.
     const kept = event(VALUE, ['https://www.worldmonitor.app/pro/assets/clerk-Dl1fSlM7.js']);
     assert.equal(marketingBeforeSend(kept), kept);
   });
@@ -1813,6 +1815,101 @@ describe('MARKETING_IGNORE_ERRORS — Clerk SDK network failure (WORLDMONITOR-12
       .filter((f) => /ClerkJS/.test(f.code))
       .map((f) => f.rel);
     assert.deepEqual(offenders, [], 'the marketing surface now mints a ClerkJS-prefixed message — re-derive the WORLDMONITOR-12W rule');
+  });
+});
+
+describe('marketingBeforeSend — Clerk UMD script blocked or timed out (#11671 + ownership tag)', () => {
+  const UI = '[clerk] failed to load https://clerk.worldmonitor.app/npm/@clerk/ui@1.42.4/dist/ui.browser.js';
+  const JS = '[clerk] failed to load https://clerk.worldmonitor.app/npm/@clerk/clerk-js@6.13.0/dist/clerk.browser.js';
+  const UI_TIMEOUT = '[clerk] timed out loading https://clerk.worldmonitor.app/npm/@clerk/ui@1.42.4/dist/ui.browser.js';
+  const JS_TIMEOUT = '[clerk] timed out loading https://clerk.worldmonitor.app/npm/@clerk/clerk-js@6.13.0/dist/clerk.browser.js';
+
+  it('keeps Clerk UMD load failures and timeouts out of MARKETING_IGNORE_ERRORS so tags.kind can rescue interactive clicks', () => {
+    for (const value of [UI, JS, `Error: ${UI}`]) assert.equal(isIgnored('Error', value), false, value);
+    for (const value of [UI_TIMEOUT, JS_TIMEOUT, `TimeoutError: ${UI_TIMEOUT}`]) {
+      assert.equal(isIgnored('TimeoutError', value), false, value);
+    }
+  });
+
+  it('drops unowned/passive blocked or timed-out Clerk UMD scripts in marketingBeforeSend', () => {
+    for (const value of [UI, JS, `Error: ${UI}`]) {
+      const passive = event(value, ['https://www.worldmonitor.app/pro/assets/index-Ab12Cd.js']);
+      assert.equal(marketingBeforeSend(passive), null, value);
+    }
+    for (const value of [UI_TIMEOUT, JS_TIMEOUT, `TimeoutError: ${UI_TIMEOUT}`]) {
+      const passive: PolicyEvent = {
+        exception: {
+          values: [{
+            type: 'TimeoutError',
+            value,
+            stacktrace: { frames: [{ filename: 'https://www.worldmonitor.app/pro/assets/index-Ab12Cd.js' }] },
+          }],
+        },
+        tags: { surface: 'pro-marketing', action: 'load-clerk-for-nav' },
+      };
+      assert.equal(marketingBeforeSend(passive), null, value);
+    }
+  });
+
+  it('keeps interactive auth failures and timeouts tagged with kind=auth_surface_failed', () => {
+    for (const value of [UI, JS]) {
+      const owned = {
+        ...event(value, ['https://www.worldmonitor.app/pro/assets/index-Ab12Cd.js']),
+        tags: { surface: 'pro-marketing', action: 'load-clerk', kind: 'auth_surface_failed' },
+      };
+      assert.equal(marketingBeforeSend(owned), owned, value);
+    }
+    for (const value of [UI_TIMEOUT, JS_TIMEOUT]) {
+      const owned: PolicyEvent = {
+        exception: {
+          values: [{
+            type: 'TimeoutError',
+            value,
+            stacktrace: { frames: [{ filename: 'https://www.worldmonitor.app/pro/assets/index-Ab12Cd.js' }] },
+          }],
+        },
+        tags: { surface: 'pro-marketing', action: 'load-clerk', kind: 'auth_surface_failed' },
+      };
+      assert.equal(marketingBeforeSend(owned), owned, value);
+    }
+  });
+
+  it('keeps the loader misconfiguration errors even without tags.kind', () => {
+    for (const value of [
+      '[clerk] cannot derive Frontend API host from publishable key',
+      '[clerk] clerk.browser.js loaded but window.Clerk instance missing',
+      '[clerk] ui.browser.js loaded but window.__internal_ClerkUICtor missing',
+      '[clerk] failed to load https://example.com/not-clerk.js',
+      '[clerk] timed out loading https://example.com/not-clerk.js',
+    ]) {
+      assert.equal(isIgnored('Error', value), false, value);
+      const ev = event(value, ['https://www.worldmonitor.app/pro/assets/index-Ab12Cd.js']);
+      assert.equal(marketingBeforeSend(ev), ev, value);
+    }
+  });
+
+  it('drops passive check-entitlement network TypeErrors that carry no kind tag', () => {
+    for (const value of ['Failed to fetch', 'Load failed', 'NetworkError when attempting to fetch resource.']) {
+      const ev: PolicyEvent = {
+        exception: {
+          values: [{
+            type: 'TypeError',
+            value,
+            stacktrace: { frames: [{ filename: 'https://www.worldmonitor.app/pro/assets/index-Ab12Cd.js' }] },
+          }],
+        },
+        tags: { surface: 'pro-marketing', action: 'check-entitlement' },
+      };
+      assert.equal(marketingBeforeSend(ev), null, value);
+    }
+  });
+
+  it('pins the message to the one loader that mints it', () => {
+    const producers = marketingFirstPartySources()
+      .filter((f) => !f.rel.includes('sentry-filter-policy'))
+      .filter((f) => /\[clerk\] (?:failed to load|timed out loading)/.test(f.code))
+      .map((f) => f.rel);
+    assert.deepEqual(producers, ['shared/clerk-umd-loader.ts'], 'a new producer of "[clerk] failed to load" / "[clerk] timed out loading" — re-derive the #11671 rule');
   });
 });
 
