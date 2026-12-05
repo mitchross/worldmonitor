@@ -21,6 +21,11 @@ import { internalMutation, internalQuery, mutation, query } from "./_generated/s
 import { v } from "convex/values";
 import { TERMS_VERSION } from "../shared/legal";
 import { isAccountDeleting } from "./accountDeletion/guard";
+import {
+  enrollNewAccountIfEligible,
+  getEffectiveLifecycleCutoffMs,
+} from "./lifecycle/enrollment";
+import { syncLifecycleEmailVerification } from "./lifecycle/verification";
 import { agentRefColumns } from "../shared/agent-client-source";
 import { briefL10nDeliverableLanguages, isUiLanguage, resolveBriefLanguage } from "../shared/ui-languages";
 
@@ -175,6 +180,14 @@ export const ensureRecord = mutation({
         incomingEmail.length > 0 &&
         (existing.email !== incomingEmail ||
           existing.normalizedEmail !== incomingNormalizedEmail);
+      if (existing.firstSeenAt >= getEffectiveLifecycleCutoffMs()) {
+        await syncLifecycleEmailVerification(ctx, {
+          userId,
+          email: incomingEmail.length > 0 ? incomingEmail : existing.email,
+          emailVerified: identity.emailVerified === true,
+          now,
+        });
+      }
       const materialChange =
         existing.localeTag !== args.localeTag ||
         existing.localePrimary !== args.localePrimary ||
@@ -197,6 +210,7 @@ export const ensureRecord = mutation({
       if (incomingEmail.length > 0) {
         patch.email = incomingEmail;
         patch.normalizedEmail = incomingNormalizedEmail;
+        patch.emailSeenAt = now;
       }
       await ctx.db.patch(existing._id, patch);
       return { ok: true as const, action: "patched" as const };
@@ -212,6 +226,7 @@ export const ensureRecord = mutation({
       email: incomingEmail.length > 0 ? incomingEmail : undefined,
       normalizedEmail:
         incomingNormalizedEmail.length > 0 ? incomingNormalizedEmail : undefined,
+      emailSeenAt: incomingEmail.length > 0 ? now : undefined,
       localeTag: args.localeTag,
       localePrimary: args.localePrimary,
       timezone: args.timezone,
@@ -223,6 +238,12 @@ export const ensureRecord = mutation({
       termsFirstAcceptedAt: now,
       termsVersion: TERMS_VERSION,
       ...signupSourceFields(args.signupRef),
+    });
+    await enrollNewAccountIfEligible(ctx, {
+      userId,
+      email: incomingEmail.length > 0 ? incomingEmail : undefined,
+      emailVerified: identity.emailVerified === true,
+      now,
     });
     return { ok: true as const, action: "inserted" as const };
   },
@@ -276,6 +297,7 @@ export const recordTermsAcceptance = internalMutation({
         userId,
         email: email.length > 0 ? email : undefined,
         normalizedEmail: email.length > 0 ? email.toLowerCase() : undefined,
+        emailSeenAt: email.length > 0 ? now : undefined,
         firstSeenAt: now,
         lastSeenAt: now,
         termsAcceptedAt: now,

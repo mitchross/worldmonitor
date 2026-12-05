@@ -96,11 +96,18 @@ import { RSS_FEED_RENEW_SCRIPT } from '../../../../shared/rss-feed-renew-script.
 import { classifyOpinion } from '../../../_shared/opinion-classifier.js';
 import { classifyFeelGood } from '../../../_shared/feelgood-classifier.js';
 import { classifyEphemeralLiveCoverage } from '../../../../shared/ephemeral-live-classifier.js';
+import { isNonEventAlertHeadline } from '../../../../shared/non-event-alert.js';
 import { deriveCoreStoryPhase } from '../../../../shared/story-phase.js';
 import { buildTickerDictionary, extractTickers } from '../../../../shared/ticker-extract.js';
 import stocksData from '../../../../shared/stocks.json';
 import { buildClassifyCacheKey, isValidClassifyHit } from '../../intelligence/v1/_shared';
-import { declaredSourceTier, declaredSourceTierKey, getSourceTier } from '../../../_shared/source-tiers';
+import { SOURCE_TIERS, declaredSourceTier, declaredSourceTierKey, getSourceTier } from '../../../_shared/source-tiers';
+import countryNewsOptIns from '../../../../shared/country-news-opt-ins.json';
+import {
+  capUncorroboratedLocalOptInScore,
+  createLocalOptInSourceSet,
+  effectiveImportanceTier,
+} from '../../../../shared/country-opt-in-alert-cap.js';
 import {
   getSourcePropagandaRisk,
   hasReviewedPropagandaRisk,
@@ -133,7 +140,7 @@ import {
 } from '../../../_shared/cache-keys';
 import { getRelayBaseUrl, getRelayHeaders } from '../../../_shared/relay';
 import { writeHeadlineHistory } from './_headline-history';
-import diplomacyKeywordsData from '../../../../shared/diplomacy-keywords.json';
+import diplomacyKeywordsData from '../../../../scripts/shared/diplomacy-keywords.json';
 import { normalizeFeedDateZone } from '../../../../shared/feed-date-zone.js';
 import { NEWS_LANGUAGES } from '../../../../src/shared/public-rpc-cache';
 // #6428: entity corroboration must count publishers, not feed labels.
@@ -203,6 +210,10 @@ const ITEMS_PER_FEED = 5;
 // stories Google News World led with sat at AP entries 61, 92 and 95. Keeping
 // the whole feed grows the pool from about 4,400 to 8,300 headlines.
 const COUNTRY_ITEMS_PER_FEED = 100;
+// Beyond-cap fresh (<= ALERT_POOL_WINDOW_MS) items retained per English feed
+// for the alert pool (#11492), decoupling breaking-wire alert ingestion from
+// the dashboard's ITEMS_PER_FEED=5 UI cap while bounding per-feed cache size.
+const ALERT_OVERFLOW_MAX_PER_FEED = 50;
 const MAX_ITEMS_PER_CATEGORY = 20;
 
 // Broad policy searches also return shopping deals and unrelated agency
@@ -328,7 +339,10 @@ async function settleBeforeDeadline<T>(
   fallback: T,
 ): Promise<T> {
   const remainingMs = deadlineAt - Date.now();
-  if (remainingMs <= 0) return fallback;
+  // Past the deadline nothing is waited on, but a promise that already
+  // fulfilled still answers: its reaction runs before the resolved fallback's.
+  // A rejection answers with the fallback, as an expired deadline always did.
+  if (remainingMs <= 0) return Promise.race([promise, Promise.resolve(fallback)]).catch(() => fallback);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -860,6 +874,12 @@ function entityCorroborationScore(count: number | undefined): number {
   return Math.min(Math.max(finite, 0), 5) * ENTITY_CORROBORATION_SCORE_PER_SOURCE;
 }
 
+const LOCAL_OPT_IN_SOURCES = createLocalOptInSourceSet(
+  SOURCE_TIERS,
+  countryNewsOptIns as readonly string[],
+  publisherFamilyFor,
+);
+
 export function computeImportanceScore(
   level: ThreatLevel,
   source: string,
@@ -867,10 +887,10 @@ export function computeImportanceScore(
   publishedAt: number,
   context: ImportanceScoreContext = {},
 ): number {
-  const tier = getSourceTier(source);
+  const tier = effectiveImportanceTier(getSourceTier(source), source, corroborationCount, LOCAL_OPT_IN_SOURCES);
   const tierScore = tier === 1 ? 100 : tier === 2 ? 75 : tier === 3 ? 50 : 25;
   const corroborationScore = Math.min(corroborationCount, 5) * 20;
-  const ageMs = Date.now() - publishedAt;
+  const ageMs = Math.max(0, Date.now() - publishedAt);
   const recencyScore = Math.max(0, 1 - ageMs / (24 * 60 * 60 * 1000)) * 100;
   const base = Math.round(
     SEVERITY_SCORES[level] * SCORE_WEIGHTS.severity +
@@ -878,11 +898,12 @@ export function computeImportanceScore(
     corroborationScore * SCORE_WEIGHTS.corroboration +
     recencyScore * SCORE_WEIGHTS.recency,
   );
-  return Math.round(
+  const total = Math.round(
     base +
     diplomacyFlashpointBoost(context.title) +
     entityCorroborationScore(context.entityCorroborationCount),
   );
+  return capUncorroboratedLocalOptInScore(total, source, corroborationCount, LOCAL_OPT_IN_SOURCES);
 }
 
 function createTimeoutLinkedController(parentSignal: AbortSignal): {
@@ -1087,10 +1108,18 @@ async function fetchViaRelay(url: string, signal: AbortSignal): Promise<RelayTex
  * an unrecognized date dialect — see U2 in
  * docs/plans/2026-04-26-001-fix-brief-static-page-contamination-plan.md).
  */
+export type AlertOverflowItem = Pick<
+  ParsedItem,
+  'source' | 'title' | 'link' | 'linkVerified' | 'publishedAt' | 'originPublisher' | 'originPublisherTrusted' | 'lang'
+>;
+
 export interface ParseResult {
   items: ParsedItem[];
   // Lightweight entries after the dashboard cap, for full-variant country snapshots.
   countryItems?: Pick<ParsedItem, 'source' | 'title' | 'link' | 'publishedAt' | 'originPublisher' | 'originPublisherTrusted'>[];
+  // Fresh (<= ALERT_POOL_WINDOW_MS) beyond-cap English entries retained for
+  // the alert pool (#11492) without adding extra Redis reads on digest builds.
+  alertOverflowItems?: AlertOverflowItem[];
   parsedTotal: number;     // titled blocks attempted within the dashboard cap
   droppedUndated: number;  // dashboard entries with empty/unparseable/future dates
   droppedFeedCap?: number; // #4920: items beyond ITEMS_PER_FEED, previously uncounted
@@ -1465,12 +1494,13 @@ function extractFirstDateTag(block: string, isAtom: boolean, lower = asciiLower(
   return '';
 }
 
-/** Epoch ms of a feed date that parses and is not in the future, else null. */
+/** Epoch ms of a feed date that parses and is not beyond future tolerance, clamped to now. */
 function usableFeedDateMs(raw: string): number | null {
   if (!raw) return null;
   const ms = new Date(normalizeFeedDateZone(raw)).getTime();
-  if (Number.isNaN(ms) || ms > Date.now() + FUTURE_DATE_TOLERANCE_MS) return null;
-  return ms;
+  const now = Date.now();
+  if (Number.isNaN(ms) || ms > now + FUTURE_DATE_TOLERANCE_MS) return null;
+  return Math.min(ms, now);
 }
 
 /**
@@ -1512,6 +1542,7 @@ function hasExcludedPathSegment(link: string, segments: ReadonlySet<string>): bo
 function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResult | null {
   const items: ParsedItem[] = [];
   const countryItems: NonNullable<ParseResult['countryItems']> = [];
+  const alertOverflowItems: AlertOverflowItem[] = [];
   const retainCountryItems = variant === 'full';
   let parsedTotal = 0;
   let droppedUndated = 0;
@@ -1547,12 +1578,15 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
   }
   const originPublisherTrusted = !isAtom && isTrustedOriginAggregator(feed.url);
   const snapshotDateMs = feed.channelDated ? channelDateMs(xml, xmlLower, isAtom) : null;
+  const retainAlertOverflow = feedHeadlineLanguage(feed) === 'en'
+    && (originPublisherTrusted || declaredSourceTier(feed.name) !== 4);
+  const alertWindowCutoff = Date.now() - ALERT_POOL_WINDOW_MS;
 
   // #4920 coverage ledger: items beyond the per-feed cap were previously
   // dropped with no counter anywhere — fully invisible.
   const droppedFeedCap = Math.max(0, matches.length - ITEMS_PER_FEED);
 
-  const parseLimit = retainCountryItems ? COUNTRY_ITEMS_PER_FEED : ITEMS_PER_FEED;
+  const parseLimit = retainCountryItems || retainAlertOverflow ? COUNTRY_ITEMS_PER_FEED : ITEMS_PER_FEED;
   // One log line per feed for gated pool links: a deep pool can drop dozens.
   const poolLinkDrops = new Map<string, number>();
   for (const [index, block] of matches.slice(0, parseLimit).entries()) {
@@ -1609,13 +1643,22 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
     // identity bound.
     const originPublisher = originPublisherTrusted ? extractedOriginPublisher : '';
     if (!forDigest) {
+      const wantAlertOverflow = retainAlertOverflow
+        && alertOverflowItems.length < ALERT_OVERFLOW_MAX_PER_FEED
+        && publishedAt >= alertWindowCutoff;
+      if (!retainCountryItems && !wantAlertOverflow) {
+        // Matches are sorted newest-first, so once a non-channel-dated feed
+        // ages past ALERT_POOL_WINDOW_MS (or fills its overflow cap) nothing
+        // later in the feed can qualify.
+        if (!feed.channelDated || alertOverflowItems.length >= ALERT_OVERFLOW_MAX_PER_FEED) break;
+        continue;
+      }
 
-      // #8398: country-pool branch. parseRssXml is feed-scoped (it knows
-      // `feed`), so the ingest gate runs here — the per-category assembly
-      // below is item-scoped and no longer knows which feed an item came
-      // from (it only carries `source`, the feed label). A rejected link
-      // drops the item: the row never reaches the pool (the pool has its own
-      // link-length cap below, which a hostile link would otherwise satisfy).
+      // #8398: beyond-cap branch (country pool + alert overflow). parseRssXml
+      // is feed-scoped (it knows `feed`), so the ingest gate runs here — the
+      // per-category assembly below is item-scoped and no longer knows which
+      // feed an item came from (it only carries `source`, the feed label). A
+      // rejected link drops the item so no hostile link reaches either pool.
       if (
         link &&
         !isItemLinkAllowed(
@@ -1629,10 +1672,39 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
         continue;
       }
       if (title.length <= 1000 && link.length <= 2048 && originPublisher.length <= 200) {
-        countryItems.push({
-          source: feed.name, title, link, publishedAt,
-          originPublisher, originPublisherTrusted,
-        });
+        if (retainCountryItems) {
+          countryItems.push({
+            source: feed.name, title, link, publishedAt,
+            originPublisher, originPublisherTrusted,
+          });
+        }
+        if (wantAlertOverflow) {
+          const itemCredSource = resolveCredibilitySourceName({
+            source: feed.name,
+            originPublisher,
+            originPublisherTrusted,
+          });
+          if (declaredSourceTier(itemCredSource) !== 4) {
+            const description = extractDescription(block, isAtom, title, blockLower);
+            if (
+              !classifyOpinion({ title, link, description, publishedAt })
+              && !classifyFeelGood({ title, link, description })
+              && !classifyEphemeralLiveCoverage({ title, link, description })
+              && !isNonEventAlertHeadline(title, link, originPublisher || feed.name)
+            ) {
+              alertOverflowItems.push({
+                source: feed.name,
+                title,
+                link,
+                linkVerified: link !== '' && !isLinkAggregatorFeed(feed),
+                publishedAt,
+                originPublisher,
+                originPublisherTrusted,
+                lang: feed.lang ?? 'en',
+              });
+            }
+          }
+        }
         continue;
       }
       continue;
@@ -1721,11 +1793,12 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
   // Keep dashboard health counters even when its dated items are empty.
   // Later country entries can survive an untitled first-five window; retain
   // them while preserving the digest's empty-result counters and short TTL.
-  if (parsedTotal === 0 && countryItems.length === 0) return null;
+  if (parsedTotal === 0 && countryItems.length === 0 && alertOverflowItems.length === 0) return null;
   return {
     items, parsedTotal, droppedUndated,
     ...(parsedTotal > 0 ? { droppedFeedCap } : {}),
     ...(retainCountryItems ? { countryItems } : {}),
+    ...(alertOverflowItems.length > 0 ? { alertOverflowItems } : {}),
   };
 }
 
@@ -1861,7 +1934,9 @@ function isReferencePageTitle(title: string, originPublisher: string): boolean {
 // HTML-escaped text inside CDATA: "Sudan&apos;s capital". Left encoded, it took
 // a different story key from the plain wording, and an alert already sent went
 // out again on 2026-11-23. A bare `&` is not an entity and stays as it is.
-function extractTitleTag(xml: string, tag: string, lower = asciiLower(xml)): string {
+// scripts/lib/alert-reference-capture.mjs (#11492) reads feed tags through it,
+// so the recorder shares these linear scanners instead of a regex copy.
+export function extractTitleTag(xml: string, tag: string, lower = asciiLower(xml)): string {
   const cdata = matchCdataTag(xml, lower, tag);
   if (cdata !== null) return decodeXmlEntities(cdata.trim());
   return extractTag(xml, tag, lower);
@@ -2626,13 +2701,22 @@ async function readAdoptionState(
   return { aliasTargetByHash, trackFirstSeenByHash, incompleteHashes };
 }
 
-export function toProtoItem(item: ParsedItem, storyMeta?: ProtoStoryMeta): ProtoNewsItem {
+function resolveItemOrigin(item: CredibilitySourceItem): {
+  originPublisher: string;
+  publisherName: string;
+  credibilitySource: string;
+} {
   const publisherName = item.originPublisherTrusted === true && typeof item.originPublisher === 'string'
     ? item.originPublisher.trim()
     : '';
   const credibilitySource = resolveCredibilitySourceName(item);
   // The tier table's spelling: the relay's tier lookup is exact-key.
-  const origin = publisherName ? declaredSourceTierKey(credibilitySource) ?? '' : '';
+  const originPublisher = publisherName ? declaredSourceTierKey(credibilitySource) ?? '' : '';
+  return { originPublisher, publisherName, credibilitySource };
+}
+
+export function toProtoItem(item: ParsedItem, storyMeta?: ProtoStoryMeta): ProtoNewsItem {
+  const { originPublisher: origin, publisherName, credibilitySource } = resolveItemOrigin(item);
   return {
     source: item.source,
     // Only a publisher with a curated tier: the aggregator's text alone is not an identity.
@@ -3093,38 +3177,164 @@ function headlineLanguagesBySource(): Map<string, Set<string>> {
   return headlineLanguages;
 }
 const ALERT_POOL_WINDOW_MS = 6 * 60 * 60 * 1000;
+// Matches RELAY_RECENCY_MS in scripts/ais-relay.cjs: items inside the relay's
+// 15-minute recency gate always rank ahead of older items when allocating the
+// bounded pool slots under RELAY_GATES_READY=1.
+const ALERT_POOL_FRESH_WINDOW_MS = 15 * 60 * 1000;
+const ALERT_POOL_EXPLICIT_TIER4_PRIORITY = 5;
 
 /**
- * #10978: the relay classifies only the served digest, so the category cap
- * decided what could alert. Write the newest fresh items the cap kept off the
- * dashboard (6 h, the relay's recency gate) for the relay to classify too.
- * The classify cache keeps each title to one model call a day. Only headlines
- * in the digest language: the build also fetches local-language outlets, and
- * the pool once filled with those and alerted each story in every language.
+ * Pool slot priority (lower wins) within each freshness band: effective Tier 1
+ * wires (including wire country desks such as `Reuters — Myanmar (Burma)`) come
+ * first, then global Tier 2 / corroborated stories, then Tier 3 and
+ * uncorroborated local opt-in papers, then unlisted sources, and finally
+ * explicit Tier 4 sources (which the relay drops under RELAY_GATES_READY).
+ * Keeps a 3-hour-old Tier-1 wire story inside the 6 h window from being evicted
+ * past ALERT_POOL_MAX_ITEMS by older low-tier or local-opt-in noise (#11492),
+ * while keeping items inside the relay's 15-minute recency gate ahead of older
+ * items.
  */
-export function alertPoolItems(servable: readonly ParsedItem[], served: readonly ParsedItem[], now: number, lang: string) {
-  const inLanguage = (item: ParsedItem) => headlineLanguagesBySource().get(item.source)?.has(lang) ?? item.lang === lang;
+function alertPoolPriority(credibilitySource: string, scoringSource: string, corroborationCount: number): number {
+  const declared = declaredSourceTier(credibilitySource);
+  if (declared === 4) return ALERT_POOL_EXPLICIT_TIER4_PRIORITY;
+  return effectiveImportanceTier(
+    declared ?? 4,
+    scoringSource,
+    corroborationCount,
+    LOCAL_OPT_IN_SOURCES,
+  );
+}
+
+type AlertPoolCandidate = Pick<
+  ParsedItem,
+  'source' | 'title' | 'link' | 'publishedAt' | 'originPublisher' | 'lang'
+> & {
+  originPublisherTrusted?: boolean;
+  linkVerified?: boolean;
+  corroborationCount?: number;
+  isOpinion?: boolean;
+  isFeelGood?: boolean;
+  isEphemeralLiveCoverage?: boolean;
+};
+
+/**
+ * #10978 / #11492: the relay classifies only the served digest plus this pool,
+ * so both the category cap and ITEMS_PER_FEED previously decided what could
+ * alert. Write the highest-priority fresh items kept off the dashboard — both
+ * category-capped `servable` rows and beyond-cap `overflow` wire rows — (6 h,
+ * the relay's recency gate) for the relay to classify too. The classify cache
+ * keeps each title to one model call a day. Only headlines in the digest
+ * language: the build also fetches local-language outlets, and the pool once
+ * filled with those and alerted each story in every language.
+ */
+export function alertPoolItems(
+  servable: readonly ParsedItem[],
+  served: readonly ParsedItem[],
+  now: number,
+  lang: string,
+  overflow: readonly AlertOverflowItem[] = [],
+) {
+  const inLanguage = (item: Pick<AlertPoolCandidate, 'source' | 'lang'>) =>
+    headlineLanguagesBySource().get(item.source)?.has(lang) ?? item.lang === lang;
   // A served copy the relay will not alert leaves its title free for a copy it will.
   const taken = new Set(served.filter(inLanguage).map(item => item.title));
-  return [...servable]
-    .filter(item => inLanguage(item) && item.publishedAt >= now - ALERT_POOL_WINDOW_MS)
-    .sort((a, b) => b.publishedAt - a.publishedAt)
-    .filter(item => !taken.has(item.title) && taken.add(item.title))
+  const freshCutoff = now - ALERT_POOL_FRESH_WINDOW_MS;
+
+  // Deduplicate exact titles before ranking distinct titles for pool slots:
+  // keep the newest non-explicit-Tier-4 copy so a fresher duplicate preserves
+  // headroom through the relay's 15-minute publication-time recency gate, while
+  // carrying the best effective tier and corroboration count seen for that
+  // title into slot priority and output.
+  const byTitle = new Map<string, {
+    item: AlertPoolCandidate;
+    originPublisher?: string;
+    publisherName?: string;
+    corroborationCount: number;
+    priority: number;
+    slotPriority: number;
+  }>();
+
+  const consider = (item: AlertPoolCandidate) => {
+    if (
+      taken.has(item.title)
+      || !inLanguage(item)
+      || item.publishedAt < now - ALERT_POOL_WINDOW_MS
+      || item.isOpinion
+      || item.isFeelGood
+      || item.isEphemeralLiveCoverage
+      || isNonEventAlertHeadline(item.title, item.link, item.originPublisher || item.source)
+    ) {
+      return;
+    }
+    const { originPublisher, publisherName, credibilitySource } = resolveItemOrigin(item);
+    // When a direct feed label (e.g. `BBC Africa`, `Reuters Asia`) is not an
+    // exact key in SOURCE_TIERS but resolves to a curated publisher family tier,
+    // pass that tier key to the relay as `originPublisher` while keeping the
+    // feed label as `publisherName` so alerts score on the family tier and still
+    // display the feed name.
+    const familyTierKey = !originPublisher && !Object.prototype.hasOwnProperty.call(SOURCE_TIERS, item.source)
+      ? declaredSourceTierKey(credibilitySource) ?? ''
+      : '';
+    const relayOriginPublisher = originPublisher || familyTierKey;
+    const relayPublisherName = originPublisher ? publisherName : familyTierKey ? item.source : '';
+    const corroborationCount = item.corroborationCount ?? 1;
+    const priority = alertPoolPriority(credibilitySource, relayOriginPublisher || item.source, corroborationCount);
+    const existing = byTitle.get(item.title);
+    if (!existing) {
+      byTitle.set(item.title, {
+        item,
+        originPublisher: relayOriginPublisher,
+        publisherName: relayPublisherName,
+        corroborationCount,
+        priority,
+        slotPriority: priority,
+      });
+      return;
+    }
+    const slotPriority = Math.min(existing.slotPriority, priority);
+    const mergedCorroboration = Math.max(existing.corroborationCount, corroborationCount);
+    const existingTier4 = existing.priority === ALERT_POOL_EXPLICIT_TIER4_PRIORITY;
+    const candidateTier4 = priority === ALERT_POOL_EXPLICIT_TIER4_PRIORITY;
+    const candidateWins = (existingTier4 !== candidateTier4 && !candidateTier4)
+      || (existingTier4 === candidateTier4 && (
+        item.publishedAt > existing.item.publishedAt
+        || (item.publishedAt === existing.item.publishedAt && priority < existing.priority)
+      ));
+    if (candidateWins) {
+      byTitle.set(item.title, {
+        item,
+        originPublisher: relayOriginPublisher,
+        publisherName: relayPublisherName,
+        corroborationCount: mergedCorroboration,
+        priority,
+        slotPriority,
+      });
+    } else {
+      if (slotPriority < existing.slotPriority) existing.slotPriority = slotPriority;
+      if (mergedCorroboration > existing.corroborationCount) existing.corroborationCount = mergedCorroboration;
+    }
+  };
+
+  for (const item of servable) consider(item);
+  for (const item of overflow) consider(item);
+
+  return [...byTitle.values()]
+    .sort((a, b) => {
+      const freshDiff = (a.item.publishedAt >= freshCutoff ? 0 : 1) - (b.item.publishedAt >= freshCutoff ? 0 : 1);
+      return freshDiff || a.slotPriority - b.slotPriority || b.item.publishedAt - a.item.publishedAt;
+    })
     .slice(0, ALERT_POOL_MAX_ITEMS)
-    .map(item => {
-      const { originPublisher, publisherName } = toProtoItem(item);
-      return {
-        title: item.title,
-        source: item.source,
-        // The relay scores a topic feed's item on this publisher, as for served items (#10977),
-        // and labels the alert with the name the aggregator gave it.
-        ...(originPublisher ? { originPublisher, publisherName } : {}),
-        link: item.link,
-        ...(item.linkVerified === true ? { linkVerified: true } : {}),
-        publishedAt: item.publishedAt,
-        corroborationCount: item.corroborationCount,
-      };
-    });
+    .map(({ item, originPublisher, publisherName, corroborationCount }) => ({
+      title: item.title,
+      source: item.source,
+      // The relay scores a topic feed's item on this publisher, as for served items (#10977),
+      // and labels the alert with the name the aggregator gave it.
+      ...(originPublisher ? { originPublisher, publisherName } : {}),
+      link: item.link,
+      ...(item.linkVerified === true ? { linkVerified: true } : {}),
+      publishedAt: item.publishedAt,
+      corroborationCount,
+    }));
 }
 
 async function recordAlertPool(
@@ -3134,10 +3344,11 @@ async function recordAlertPool(
   lang: string,
   now: number,
   deadlineAt: number,
+  overflow: readonly AlertOverflowItem[] = [],
 ): Promise<void> {
   const timeout = redisTimeoutForDeadline(deadlineAt);
   if (!timeout) return;
-  const items = alertPoolItems(servable, served, now, lang);
+  const items = alertPoolItems(servable, served, now, lang, overflow);
   // v2: language-filtered. A relay still reading v1 loses the pool within its
   // 30 minute TTL, and the first v2 read is recorded as backlog, so the
   // refilled pool cannot alert hours-old headlines whichever side deploys first.
@@ -4029,6 +4240,7 @@ async function buildDigest(
             category,
             feedName: feed.name,
             items: result.items,
+            alertOverflowItems: result.alertOverflowItems ?? [],
             droppedUndated: result.droppedUndated,
             droppedFeedCap: result.droppedFeedCap ?? 0,
           },
@@ -4038,11 +4250,13 @@ async function buildDigest(
 
     await depthWarming;
 
+    const allAlertOverflow: AlertOverflowItem[] = [];
     for (const { value } of attempts.fulfilled) {
-      const { category, feedName, items, droppedUndated, droppedFeedCap } = value;
+      const { category, feedName, items, alertOverflowItems, droppedUndated, droppedFeedCap } = value;
       const existing = results.get(category) ?? [];
       existing.push(...items);
       results.set(category, existing);
+      if (alertOverflowItems.length > 0) allAlertOverflow.push(...alertOverflowItems);
       ledgerDrops.undated += droppedUndated;
       ledgerDrops.perFeedCap += droppedFeedCap;
       if (droppedFeedCap > 0) feedCapDrops.set(feedName, (feedCapDrops.get(feedName) ?? 0) + droppedFeedCap);
@@ -4307,7 +4521,12 @@ async function buildDigest(
     // category cap. Runs alongside story tracking within the same deadline.
     const publisherCoverageWrite = recordPublisherCoverage(servableItems, allSliced, buildStart, storyTrackingDeadlineAt)
       .catch((err: unknown) => console.warn('[digest] publisher coverage unavailable:', err));
-    const alertPoolWrite = (lang === 'en' ? recordAlertPool(servableItems, allSliced, variant, lang, now, storyTrackingDeadlineAt) : Promise.resolve())
+    const servableOverflow = revokedUrls.size === 0
+      ? allAlertOverflow
+      : allAlertOverflow.filter((item) => typeof item.link !== 'string' || !revokedUrls.has(item.link));
+    const alertPoolWrite = (lang === 'en'
+      ? recordAlertPool(servableItems, allSliced, variant, lang, now, storyTrackingDeadlineAt, servableOverflow)
+      : Promise.resolve())
       .catch((err: unknown) => console.warn('[digest] alert pool unavailable:', err));
 
     // Read existing story tracking BEFORE writing so we know the previous cycle's
@@ -4577,4 +4796,9 @@ export const __testing__ = {
   MIN_DESCRIPTION_LEN,
   FUTURE_DATE_TOLERANCE_MS,
   normalizeTitle,
+  ITEMS_PER_FEED,
+  COUNTRY_ITEMS_PER_FEED,
+  ALERT_OVERFLOW_MAX_PER_FEED,
+  hasHeadlineText,
+  isReferencePageTitle,
 };

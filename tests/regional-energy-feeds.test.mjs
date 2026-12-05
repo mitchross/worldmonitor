@@ -27,7 +27,7 @@ const json = name => JSON.parse(fixture(name));
 const point = (rows, metric) => rows.find(r => r.metric === metric);
 const BATCH_2 = new Set(['evn', 'korem', 'coes', 'iccc', 'fccc', 'mem']);
 const BATCH_3 = new Set(['qatarenergy', 'erb', 'npa', 'sonabhy', 'zera', 'doe', 'anptl', 'creg', 'ursea', 'ems', 'nosbih', 'mepso']);
-const OWNER_ISSUE = { fuelwatch: 10838, oil111: 10113 };
+const OWNER_ISSUE = { fuelwatch: 10838, oil111: 10113, osinergmin: 11559 };
 // Parked feeds keep their parser and tests but have no bundle section or health entry.
 const liveFeeds = feeds.filter(feed => !feed.parkedIssue);
 const parkedFeeds = feeds.filter(feed => feed.parkedIssue);
@@ -320,7 +320,7 @@ describe('source discovery and publication boundary', () => {
 // shapes are untrusted input to the seeder.
 const ANP_TRADE_PAGE = 'https://www.gov.br/anp/pt-br/centrais-de-conteudo/dados-abertos/importacoes-e-exportacoes';
 const ANP_TRADE_CSV = 'https://www.gov.br/anp/ie/derivados/importacoes-exportacoes-derivados-2026.csv';
-const ANP_PRICE_PAGE = 'https://www.gov.br/anp/pt-br/assuntos/precos-e-defesa-da-concorrencia/precos/levantamento-de-precos-de-combustiveis-ultimas-semanas-pesquisadas';
+const ANP_PRICE_PAGE = 'https://www.gov.br/anp/pt-br/assuntos/precos-e-defesa-da-concorrencia/arquivos-precos/levantamento-de-precos-de-combustiveis-ultimas-semanas-pesquisadas';
 const ANP_WORKBOOK = 'https://www.gov.br/anp/arquivos/resumo_semanal_lpc_2026-10-19_2026-10-25.xlsx';
 const anpFetch = workbook => async url => new Response({
   [ANP_TRADE_PAGE]: `<a href="${ANP_TRADE_CSV}">csv</a>`,
@@ -354,15 +354,16 @@ describe('ANP workbook bounds', () => {
   });
 
   it('reads sheet rows by their cells, not up to their last column', async () => {
-    const { default: ExcelJS } = await import('exceljs');
-    const book = new ExcelJS.Workbook();
-    const sheet = book.addWorksheet('BRASIL');
+    const XLSX = await import('@e965/xlsx');
+    const book = XLSX.utils.book_new();
     // Every row's only cell sits in column XFD (16,384). Densifying 3,000 such
     // rows needs about 400 MB, far beyond the child's heap.
-    for (let r = 1; r <= 3000; r++) sheet.getCell(r, 16384).value = r;
+    const sheet = { '!ref': 'XFD1:XFD3000' };
+    for (let r = 1; r <= 3000; r++) sheet[`XFD${r}`] = { t: 'n', v: r };
+    XLSX.utils.book_append_sheet(book, sheet, 'BRASIL');
     const dir = mkdtempSync(join(tmpdir(), 'anp-wide-'));
     const workbook = join(dir, 'wide.xlsx');
-    writeFileSync(workbook, Buffer.from(await book.xlsx.writeBuffer()));
+    writeFileSync(workbook, Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx', UTC: true })));
     const child = spawnSync(process.execPath, ['--max-old-space-size=160', '--input-type=module', '-e', `
       import { readFileSync } from 'node:fs';
       import { fetchRegionalEnergyFeed } from './scripts/_regional-energy-source.mjs';

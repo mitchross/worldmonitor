@@ -104,9 +104,12 @@ const ERB_ROWS = { 'Uniform Pump Price': 'fuel.retail_price', 'WHOLESALE PRICE T
 export function parseErbBuildUp(items, period) {
   if (!Array.isArray(items) || !items.length) throw new Error('Empty ERB PDF');
   validDay(period);
-  const heading = items.find(i => new RegExp(`^(${EN_MONTH_RE}) (20\\d{2}) PUMP PRICE BUILD UP$`, 'i').test(i.text.trim()));
-  const h = heading?.text.trim().match(/^([A-Za-z]+) (20\d{2})/);
-  if (!h || ymd(h[2], monthIndex(h[1]), 1) !== period) throw new Error('ERB build-up month does not match its release');
+  // November 2026 dated the build-up heading; December 2026 printed it bare and
+  // dated only "<MONTH> <YEAR> PRICE ADJUSTMENT". Every dated heading must name
+  // the release month, and at least one must exist.
+  const dated = new RegExp(`^(${EN_MONTH_RE}) (20\\d{2}) (?:PUMP PRICE BUILD UP|PRICE ADJUSTMENT)$`, 'i');
+  const months = items.map(i => i.text.trim().match(dated)).filter(Boolean).map(m => ymd(m[2], monthIndex(m[1]), 1));
+  if (!months.length || months.some(m => m !== period)) throw new Error('ERB build-up month does not match its release');
   const headers = ERB_PRODUCTS.map(p => items.find(i => i.text.trim().toUpperCase() === p.toUpperCase()));
   if (headers.some(x => !x) || headers.some((x, i) => i && centre(x) <= centre(headers[i - 1]))) throw new Error('Changed ERB build-up columns');
   if (items.filter(i => /^ZMW\/\s*M$/.test(i.text.trim())).length !== 3) throw new Error('Changed ERB build-up unit');
@@ -823,5 +826,90 @@ export function parseOil111Survey(payload, request, nowMs = Date.now()) {
     addUnique(points, plausible(observation('fuel.retail_price', period, mean, unit, `${request.product}; ${county}`)));
   }
   if (counties < OIL111_MIN_COUNTIES) throw new Error(`Incomplete oil111 ${request.product} county survey`);
+  return [...points.values()];
+}
+
+// ---- Peru Osinergmin SCOP: daily retail-distributor fuel price register (#11559) ----
+// Each row is a distributor's registered min/max price range in PEN/gal for one
+// product and delivery province. These are retail-distributor (minorista) prices,
+// not station pump prices. The file also contains a few service-station rows
+// ("ESTACIÓN DE SERVICIOS / GRIFOS") which are excluded so the series stays pure.
+
+export const OSINERGMIN_HOST = 'www.osinergmin.gob.pe';
+export const OSINERGMIN_CSV_URL = `https://${OSINERGMIN_HOST}/seccion/centro_documental/hidrocarburos/SCOP/SCOP-DOCS/Reporte-Diario/CL-Registro-precios-DMIN.csv`;
+const OSINERGMIN_ACTIVITY = 'DISTRIBUIDORES MINORISTAS DE COMBUSTIBLE LIQUIDOS';
+const OSINERGMIN_PRODUCTS = [
+  'Diesel B5 S-50',
+  'DIESEL B5',
+  'PETRÓLEO INDUSTRIAL Nº 6',
+  'PETRÓLEO INDUSTRIAL Nº 500',
+];
+const OSINERGMIN_HEADLINE = 'Diesel B5 S-50';
+const OSINERGMIN_COLUMNS = [
+  'ACTIVIDAD', 'REGISTRO_DE_HIDROCARBUROS', 'FECHA_DE_REGISTRO',
+  'PRODUCTO', 'PRECIO_MIN_SOLES', 'PRECIO_MAX_SOLES', 'UNIDAD',
+];
+const OSINERGMIN_WINDOW_MS = 30 * 86400000;
+const OSINERGMIN_MAX_UNREADABLE = 0.05;
+// Peru is UTC-5 year-round with no daylight saving time.
+const OSINERGMIN_OFFSET = '-05:00';
+
+const rawMedian = values => {
+  const s = [...values].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+const osinergminPrice = raw => {
+  if (!/^\d+(?:[.,]\d+)?$/.test(raw)) return NaN;
+  const value = Number(raw.replace(',', '.'));
+  return Number.isFinite(value) && value > 0 ? value : NaN;
+};
+
+/** Parse Osinergmin's semicolon-separated SCOP distributor CSV into PEN/gal midpoint medians. */
+export function parseOsinergminPrices(source, nowMs = Date.now(), { minDistributors = 10 } = {}) {
+  const { header, records, ragged } = csv(String(source), ';', { skipRagged: true });
+  if (OSINERGMIN_COLUMNS.some(c => !header.includes(c))) throw new Error('Changed Osinergmin price columns');
+  const latest = new Map();
+  let considered = ragged, unreadable = ragged;
+  for (const r of records) {
+    if (r.ACTIVIDAD !== OSINERGMIN_ACTIVITY) continue;
+    if (!OSINERGMIN_PRODUCTS.includes(r.PRODUCTO)) continue;
+    if (r.UNIDAD !== 'Galones') throw new Error(`Changed Osinergmin unit ${r.UNIDAD}`);
+    considered++;
+    const when = /^(\d{4})\/(\d{2})\/(\d{2}) (\d{2}:\d{2}:\d{2})(?:\.(\d+))?$/.exec(r.FECHA_DE_REGISTRO);
+    const isoDay = when ? `${when[1]}-${when[2]}-${when[3]}` : '';
+    const frac = when?.[5] ? `.${when[5].slice(0, 3).padEnd(3, '0')}` : '';
+    const rawMs = when ? Date.parse(`${isoDay}T${when[4]}${frac}${OSINERGMIN_OFFSET}`) : NaN;
+    const ms = Number.isFinite(rawMs) && new Date(rawMs - 5 * 3600000).toISOString().slice(0, 10) === isoDay ? rawMs : NaN;
+    const min = osinergminPrice(r.PRECIO_MIN_SOLES);
+    const max = osinergminPrice(r.PRECIO_MAX_SOLES);
+    if (!Number.isFinite(ms) || !Number.isFinite(min) || !Number.isFinite(max) || min > max || !r.REGISTRO_DE_HIDROCARBUROS) {
+      unreadable++;
+      continue;
+    }
+    if (ms > nowMs) continue;
+    const key = `${r.PRODUCTO}|${r.REGISTRO_DE_HIDROCARBUROS}`;
+    const mid = (min + max) / 2;
+    const prev = latest.get(key);
+    if (!prev || ms > prev.ms) latest.set(key, { product: r.PRODUCTO, ms, mids: [mid] });
+    else if (ms === prev.ms) prev.mids.push(mid);
+  }
+  if (!considered || unreadable / considered > OSINERGMIN_MAX_UNREADABLE) throw new Error('Unreadable Osinergmin rows');
+  const declarations = [...latest.values()];
+  const newest = declarations.reduce((maxMs, d) => (d.ms > maxMs ? d.ms : maxMs), -Infinity);
+  if (!Number.isFinite(newest)) throw new Error('Osinergmin distributor sample is incomplete');
+  const points = new Map();
+  for (const product of OSINERGMIN_PRODUCTS) {
+    const sample = declarations.filter(d => d.product === product && d.ms >= newest - OSINERGMIN_WINDOW_MS);
+    if (product === OSINERGMIN_HEADLINE && sample.length < minDistributors) {
+      throw new Error('Osinergmin distributor sample is incomplete');
+    }
+    if (!sample.length) continue;
+    const mids = sample.map(d => rawMedian(d.mids));
+    const productNewest = sample.reduce((maxMs, d) => (d.ms > maxMs ? d.ms : maxMs), -Infinity);
+    const period = validDay(new Date(productNewest - 5 * 3600000).toISOString().slice(0, 10));
+    addUnique(points, positive(observation('fuel.distributor_price', period, seargMedian(mids), 'PEN/gal', `${product}; median of distributors`), 1, 200, 'Osinergmin price'));
+  }
   return [...points.values()];
 }

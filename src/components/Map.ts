@@ -10,10 +10,11 @@ import { continuousTrack, pointNear, sweptSwath, type OrbitalTarget, type PassTr
 import { reservoirTone, statusLabel as reservoirStatusLabel } from './reservoir-levels-view';
 import * as topojson from 'topojson-client';
 import { escapeHtml } from '@/utils/sanitize';
+import { countPhrase, countryLabel, lookupLabel } from './map-popup-i18n';
 import { getCSSColor } from '@/utils';
 import type { Topology, GeometryCollection } from 'topojson-specification';
 import type { Feature, Geometry } from 'geojson';
-import type { MapLayers, Hotspot, NewsItem, NewsLocationMarker, InternetOutage, RelatedAsset, AssetType, AisDisruptionEvent, AisDensityZone, CableAdvisory, RepairShip, SocialUnrestEvent, MilitaryFlight, MilitaryVessel, MilitaryFlightCluster, MilitaryVesselCluster, NaturalEvent, CyberThreat, CableHealthRecord, MilitaryBase } from '@/types';
+import type { MapLayers, Hotspot, NewsItem, NewsLocationMarker, InternetOutage, RelatedAsset, AssetType, AisDisruptionEvent, AisDensityZone, CableAdvisory, RepairShip, SocialUnrestEvent, MilitaryFlight, MilitaryVessel, MilitaryFlightCluster, MilitaryVesselCluster, NaturalEvent, CyberThreat, CableHealthRecord, MilitaryBase, AIResearchLabSite } from '@/types';
 import type { AirportDelayAlert, PositionSample } from '@/services/aviation';
 import type { Earthquake } from '@/services/earthquakes';
 import { type IranEvent, getIranEventCssColor, getIranEventSize } from '@/services/conflict';
@@ -46,6 +47,7 @@ import {
 // off the eager @/config barrel and load only with this lazy renderer (#4404).
 import { STARTUP_HUBS, ACCELERATORS, TECH_HQS, CLOUD_REGIONS } from '@/config/tech-geo';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
+import { AI_RESEARCH_LAB_SITES } from '@/config/ai-research-labs';
 import { worldTopologyUrl, UNDERSEA_CABLES, NUCLEAR_FACILITIES, SANCTIONED_COUNTRIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS } from '@/config/geo-map';
 import { mountWebcamPinButton } from '@/services/webcams/pinned-store';
 import type { WebcamEntry, WebcamCluster } from '@/generated/client/worldmonitor/webcam/v1/service_client';
@@ -65,13 +67,13 @@ import {
   setGeoAlertGetter,
 } from '@/services/hotspot-escalation';
 import { getCachedCountryScoreValue } from '@/services/cached-risk-scores';
-import { getAlertsNearLocation } from '@/services/geo-convergence';
+import { getLoadedAlertsNearLocation } from '@/services/geo-convergence-lazy';
 import { getCountryAtCoordinates, getCountryMapBbox } from '@/services/country-geometry';
 import { installLongPressContextMenu, isMapControlTarget } from '@/utils/long-press';
 import { TIME_RANGE_MS, type TimeRange } from '@/utils/time-range';
 
 import type { CountryClickPayload } from './DeckGLMap';
-import { initI18n, t } from '@/services/i18n';
+import { getCurrentLanguageTag, initI18n, t } from '@/services/i18n';
 import type { ScenarioVisualState } from '@/config/scenario-templates';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { renderLayerTruncationBadges } from '@/utils/layer-truncation-badge';
@@ -227,6 +229,7 @@ export class MapComponent {
       conflicts: { minZoom: 1, showLabels: 3 },
       economic: { minZoom: 2 },
       natural: { minZoom: 1, showLabels: 2 },
+      aiLabs: { minZoom: 0, showLabels: 3 },
     };
 
   private static readonly SVG_MARKER_DOM_ZOOM_LAYERS = new Set<keyof MapLayers>(['bases', 'nuclear']);
@@ -638,9 +641,9 @@ export class MapComponent {
     controls.className = 'map-controls';
     this.controlsEl = controls;
     setTrustedHtml(controls, trustedHtml(`
-      <button class="map-control-btn" data-action="zoom-in" aria-label="Zoom in">+</button>
-      <button class="map-control-btn" data-action="zoom-out" aria-label="Zoom out">−</button>
-      <button class="map-control-btn" data-action="reset" aria-label="Reset rotation">⟲</button>
+      <button class="map-control-btn" data-action="zoom-in" aria-label="${t('components.deckgl.zoomIn')}">+</button>
+      <button class="map-control-btn" data-action="zoom-out" aria-label="${t('components.deckgl.zoomOut')}">−</button>
+      <button class="map-control-btn" data-action="reset" aria-label="${t('components.deckgl.resetView')}">⟲</button>
     `, "legacy direct innerHTML migration"));
 
     controls.addEventListener('click', (e) => {
@@ -657,7 +660,7 @@ export class MapComponent {
 
   private createTimeSlider(): HTMLElement {
     const slider = document.createElement('div');
-    slider.className = 'time-slider';
+    slider.className = 'time-slider svg-time-slider';
     slider.id = 'timeSlider';
 
     const ranges: { value: TimeRange; label: string }[] = [
@@ -666,11 +669,11 @@ export class MapComponent {
       { value: '24h', label: '24H' },
       { value: '48h', label: '48H' },
       { value: '7d', label: '7D' },
-      { value: 'all', label: 'ALL' },
+      { value: 'all', label: t('components.deckgl.timeAll') },
     ];
 
     setTrustedHtml(slider, trustedHtml(`
-      <span class="time-slider-label">TIME RANGE</span>
+      <span class="time-slider-label">${t('components.deckgl.timeRange')}</span>
       <div class="time-slider-buttons">
         ${ranges
         .map(
@@ -752,7 +755,7 @@ export class MapComponent {
     ];
     const techLayers: (keyof MapLayers)[] = [
       'cables', 'datacenters', 'outages',                // tech infrastructure
-      'startupHubs', 'cloudRegions', 'accelerators', 'techHQs', 'techEvents', // tech ecosystem
+      'startupHubs', 'cloudRegions', 'accelerators', 'techHQs', 'techEvents', 'aiLabs', // tech ecosystem
       'natural', 'weather',                               // natural events
       'economic',                                         // economic/geographic
     ];
@@ -833,7 +836,7 @@ export class MapComponent {
 
     layers.forEach((layer) => {
       const layerLabel = this.getLayerControlLabel(layer);
-      const explainLabel = `Explain ${layerLabel} layer`;
+      const explainLabel = t('components.deckgl.explainLayer', { layer: layerLabel });
       const row = document.createElement('div');
       row.className = 'layer-toggle-row';
       row.dataset.layer = layer;
@@ -951,8 +954,8 @@ export class MapComponent {
     const popup = document.createElement('div');
     popup.className = 'layer-help-popup';
 
-    const label = (layerKey: string): string => t(`components.deckgl.layers.${layerKey}`).toUpperCase();
-    const staticLabel = (labelKey: string): string => t(`components.deckgl.layerHelp.labels.${labelKey}`).toUpperCase();
+    const label = (layerKey: string): string => t(`components.deckgl.layers.${layerKey}`).toLocaleUpperCase(getCurrentLanguageTag());
+    const staticLabel = (labelKey: string): string => t(`components.deckgl.layerHelp.labels.${labelKey}`).toLocaleUpperCase(getCurrentLanguageTag());
     const helpItem = (layerLabel: string, descriptionKey: string): string =>
       `<div class="layer-help-item"><span>${layerLabel}</span> ${t(`components.deckgl.layerHelp.descriptions.${descriptionKey}`)}</div>`;
     const helpSection = (titleKey: string, items: string[], noteKey?: string): string => `
@@ -965,7 +968,7 @@ export class MapComponent {
     const helpHeader = `
       <div class="layer-help-header">
         <span>${t('components.deckgl.layerHelp.title')}</span>
-        <button class="layer-help-close" aria-label="Close">×</button>
+        <button class="layer-help-close" aria-label="${t('common.close')}">×</button>
       </div>
     `;
 
@@ -977,6 +980,7 @@ export class MapComponent {
       helpItem(label('cloudRegions'), 'techCloudRegions'),
       helpItem(label('techHQs'), 'techHQs'),
       helpItem(label('accelerators'), 'techAccelerators'),
+      helpItem(label('aiLabs'), 'techAILabs'),
       helpItem(label('techEvents'), 'techEvents'),
     ])}
         ${helpSection('infrastructure', [
@@ -1114,25 +1118,25 @@ export class MapComponent {
     if (SITE_VARIANT === 'tech') {
       // Tech variant legend
       setTrustedHtml(legend, trustedHtml(`
-        <div class="map-legend-item"><span class="legend-dot" style="background:#8b5cf6"></span>${escapeHtml(t('components.deckgl.layers.techHQs').toUpperCase())}</div>
-        <div class="map-legend-item"><span class="legend-dot" style="background:#06b6d4"></span>${escapeHtml(t('components.deckgl.layers.startupHubs').toUpperCase())}</div>
-        <div class="map-legend-item"><span class="legend-dot" style="background:#f59e0b"></span>${escapeHtml(t('components.deckgl.layers.cloudRegions').toUpperCase())}</div>
-        <div class="map-legend-item"><span class="map-legend-icon" style="color:#a855f7">📅</span>${escapeHtml(t('components.deckgl.layers.techEvents').toUpperCase())}</div>
-        <div class="map-legend-item"><span class="map-legend-icon" style="color:#4ecdc4">💾</span>${escapeHtml(t('components.deckgl.layers.aiDataCenters').toUpperCase())}</div>
+        <div class="map-legend-item"><span class="legend-dot" style="background:#8b5cf6"></span>${escapeHtml(t('components.deckgl.layers.techHQs'))}</div>
+        <div class="map-legend-item"><span class="legend-dot" style="background:#06b6d4"></span>${escapeHtml(t('components.deckgl.layers.startupHubs'))}</div>
+        <div class="map-legend-item"><span class="legend-dot" style="background:#f59e0b"></span>${escapeHtml(t('components.deckgl.layers.cloudRegions'))}</div>
+        <div class="map-legend-item"><span class="map-legend-icon" style="color:#a855f7">📅</span>${escapeHtml(t('components.deckgl.layers.techEvents'))}</div>
+        <div class="map-legend-item"><span class="map-legend-icon" style="color:#4ecdc4">💾</span>${escapeHtml(t('components.deckgl.layers.aiDataCenters'))}</div>
       `, "legacy direct innerHTML migration"));
     } else if (SITE_VARIANT === 'happy') {
       // Happy variant legend — natural events only
       setTrustedHtml(legend, trustedHtml(`
-        <div class="map-legend-item"><span class="map-legend-icon earthquake">●</span>${escapeHtml(t('components.deckgl.layers.naturalEvents').toUpperCase())}</div>
+        <div class="map-legend-item"><span class="map-legend-icon earthquake">●</span>${escapeHtml(t('components.deckgl.layers.naturalEvents'))}</div>
       `, "legacy direct innerHTML migration"));
     } else {
       // Geopolitical variant legend
       setTrustedHtml(legend, trustedHtml(`
-        <div class="map-legend-item"><span class="legend-dot high"></span>${escapeHtml((t('popups.hotspot.levels.high') ?? 'HIGH').toUpperCase())}</div>
-        <div class="map-legend-item"><span class="legend-dot elevated"></span>${escapeHtml((t('popups.hotspot.levels.elevated') ?? 'ELEVATED').toUpperCase())}</div>
-        <div class="map-legend-item"><span class="legend-dot low"></span>${escapeHtml((t('popups.monitoring') ?? 'MONITORING').toUpperCase())}</div>
-        <div class="map-legend-item"><span class="map-legend-icon conflict">⚔</span>${escapeHtml(t('modals.search.types.conflict').toUpperCase())}</div>
-        <div class="map-legend-item"><span class="map-legend-icon earthquake">●</span>${escapeHtml(t('modals.search.types.earthquake').toUpperCase())}</div>
+        <div class="map-legend-item"><span class="legend-dot high"></span>${escapeHtml(t('popups.hotspot.levels.high'))}</div>
+        <div class="map-legend-item"><span class="legend-dot elevated"></span>${escapeHtml(t('popups.hotspot.levels.elevated'))}</div>
+        <div class="map-legend-item"><span class="legend-dot low"></span>${escapeHtml(t('popups.monitoring'))}</div>
+        <div class="map-legend-item"><span class="map-legend-icon conflict">⚔</span>${escapeHtml(t('modals.search.types.conflict'))}</div>
+        <div class="map-legend-item"><span class="map-legend-icon earthquake">●</span>${escapeHtml(t('modals.search.types.earthquake'))}</div>
         <div class="map-legend-item"><span class="map-legend-icon apt">⚠</span>APT</div>
       `, "legacy direct innerHTML migration"));
     }
@@ -1940,7 +1944,7 @@ export class MapComponent {
         path.attr('stroke-dasharray', dashArray);
       }
 
-      path.append('title').text(`${pipeline.name} (${pipeline.type.toUpperCase()})`);
+      path.append('title').text(`${pipeline.name} (${(lookupLabel('popups.pipeline.types', pipeline.type) ?? pipeline.type).toLocaleUpperCase(getCurrentLanguageTag())})`);
 
       path.on('click', (event: MouseEvent) => {
         event.stopPropagation();
@@ -2308,6 +2312,7 @@ export class MapComponent {
     if (layers.cloudRegions) add('cloudRegions', CLOUD_REGIONS);
     if (layers.techHQs) add('techHQs', TECH_HQS);
     if (layers.accelerators) add('accelerators', ACCELERATORS);
+    if (layers.aiLabs) add('aiLabs', AI_RESEARCH_LAB_SITES);
     if (layers.techEvents) add('techEvents', this.techEvents);
     if (layers.displacement) {
       add('displacement', this.crossBorderPoints);
@@ -2434,6 +2439,41 @@ export class MapComponent {
     return dot;
   }
 
+  private createAILabMarker(site: AIResearchLabSite, pos: [number, number]): HTMLElement {
+    const names = site.labs.map(lab => lab.name);
+    const marker = document.createElement('button');
+    marker.type = 'button';
+    marker.className = 'ai-lab-marker';
+    marker.dataset.overlayFocusKey = `ai-lab:${site.id}`;
+    marker.style.left = `${pos[0]}px`;
+    marker.style.top = `${pos[1]}px`;
+    marker.setAttribute('aria-label', [names.join(', '), site.city].filter(Boolean).join(' — '));
+
+    const icon = document.createElement('span');
+    icon.className = 'ai-lab-icon';
+    icon.textContent = '🤖';
+    marker.appendChild(icon);
+
+    // Always built; CSS hides it below zoom 3 (LAYER_ZOOM_THRESHOLDS), so a zoom
+    // across that line needs no overlay rebuild.
+    const label = document.createElement('span');
+    label.className = 'ai-lab-label';
+    label.textContent = names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0] ?? '';
+    marker.appendChild(label);
+
+    marker.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const rect = this.container.getBoundingClientRect();
+      // Enter and Space click with no pointer position, so anchor on the marker itself.
+      const at = e.detail === 0 ? marker.getBoundingClientRect() : null;
+      this.popup.show({
+        type: 'aiLab', data: site,
+        x: (at ? at.left + at.width / 2 : e.clientX) - rect.left, y: (at ? at.top + at.height / 2 : e.clientY) - rect.top,
+      });
+    });
+    return marker;
+  }
+
   /** True when this render pass withheld `marker` under the overlay budget (#7112). */
   private isOverlayMarkerCut(marker: unknown): boolean {
     return this.overlayMarkerCut.size > 0 && this.overlayMarkerCut.has(marker);
@@ -2539,10 +2579,8 @@ export class MapComponent {
       }
       this.container.appendChild(summary);
     }
-    summary.textContent = `${shown}/${total} markers`;
-    // Untranslated literal, matching the per-layer badge and its existing i18n
-    // follow-up.
-    summary.title = `Showing ${shown} of ${total} markers — the most significant, and those nearest the current view. The map caps markers per layer to keep interaction responsive; pan or zoom to bring others in.`;
+    summary.textContent = t('components.deckgl.markerBudget', { shown, total });
+    summary.title = t('components.deckgl.markerBudgetHint', { shown, total });
   }
 
   /** Markers this render pass drew, and what the budget withheld (#7112). */
@@ -2566,6 +2604,7 @@ export class MapComponent {
 
   private renderOverlays(projection: d3.GeoProjection): void {
     this.overlayRenderCount += 1;
+    const focusKey = this.captureOverlayFocus();
     setTrustedHtml(this.overlays, trustedHtml('', "legacy direct innerHTML migration"));
     this.labelVisibilityScheduled = false;
     const slices = this.overlayFeedSlices();
@@ -2741,7 +2780,7 @@ export class MapComponent {
         div.className = 'irradiator-marker';
         div.style.left = `${pos[0]}px`;
         div.style.top = `${pos[1]}px`;
-        div.title = `${irradiator.city}, ${irradiator.country}`;
+        div.title = `${irradiator.city}, ${countryLabel(irradiator.country)}`;
 
         div.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -3056,7 +3095,7 @@ export class MapComponent {
 
         const label = document.createElement('div');
         label.className = 'outage-label';
-        label.textContent = outage.country;
+        label.textContent = countryLabel(outage.country);
         div.appendChild(label);
 
         div.addEventListener('click', (e) => {
@@ -3445,6 +3484,16 @@ export class MapComponent {
       });
     }
 
+    // AI research labs (🤖 icons), one per site
+    if (this.state.layers.aiLabs) {
+      AI_RESEARCH_LAB_SITES.forEach((site) => {
+        if (this.isOverlayMarkerCut(site)) return;
+        const pos = projection([site.lon, site.lat]);
+        if (!pos) return;
+        this.appendOverlay(this.createAILabMarker(site, pos));
+      });
+    }
+
     // Tech Events / Conferences (📅 icons) - with clustering
     if (this.state.layers.techEvents && this.techEvents.length > 0) {
       const { width: mapWidth, height: mapHeight } = this.getKnownContainerSize();
@@ -3556,7 +3605,7 @@ export class MapComponent {
         div.style.top = `${pos[1]}px`;
         div.style.zIndex = center.type === 'global' ? '45' : '35';
         div.textContent = icon;
-        div.title = `${center.name} Financial Center`;
+        div.title = t('components.deckgl.tooltip.namedFinancialCenter', { name: center.name });
 
         if ((this.state.zoom >= 2 && center.type === 'global') || this.state.zoom >= 3) {
           const label = document.createElement('span');
@@ -3685,11 +3734,11 @@ export class MapComponent {
           badge.className = 'cluster-badge';
           badge.textContent = String(cluster.items.length);
           div.appendChild(badge);
-          div.title = `${primaryEvent.country}: ${cluster.items.length} ${t('popups.protest.records')}`;
+          div.title = `${countryLabel(primaryEvent.country)}: ${cluster.items.length} ${t('popups.protest.records')}`;
         } else {
           div.title = primaryEvent.sourceType === 'gdelt'
-            ? `${primaryEvent.city || primaryEvent.country} - ${t('popups.protest.mediaSignal')}`
-            : `${primaryEvent.city || primaryEvent.country} - ${primaryEvent.eventType} (${primaryEvent.severity})`;
+            ? `${primaryEvent.city || countryLabel(primaryEvent.country)} - ${t('popups.protest.mediaSignal')}`
+            : `${primaryEvent.city || countryLabel(primaryEvent.country)} - ${primaryEvent.eventType} (${primaryEvent.severity})`;
           if (primaryEvent.validated) {
             div.classList.add('validated');
           }
@@ -3927,7 +3976,7 @@ export class MapComponent {
           const darkIndicator = document.createElement('div');
           darkIndicator.className = 'dark-vessel-indicator';
           darkIndicator.textContent = '⚠️';
-          darkIndicator.title = 'AIS Signal Lost';
+          darkIndicator.title = t('popups.militaryVessel.aisDark');
           div.appendChild(darkIndicator);
         }
 
@@ -4144,7 +4193,29 @@ export class MapComponent {
     } finally {
       this.overlayAppendTarget = previousTarget;
       this.overlays.appendChild(fragment);
+      this.restoreOverlayFocus(focusKey);
       this.armMarkerSettle();
+    }
+  }
+
+  /**
+   * A rebuild replaces every overlay node, which would drop a keyboard user's
+   * focus to the page. Markers that carry `data-overlay-focus-key` get focus
+   * back on their replacement.
+   */
+  private captureOverlayFocus(): string | null {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !this.overlays.contains(active)) return null;
+    return active.closest<HTMLElement>('[data-overlay-focus-key]')?.dataset.overlayFocusKey ?? null;
+  }
+
+  private restoreOverlayFocus(key: string | null): void {
+    if (!key) return;
+    for (const el of this.overlays.querySelectorAll<HTMLElement>('[data-overlay-focus-key]')) {
+      if (el.dataset.overlayFocusKey === key) {
+        el.focus({ preventScroll: true });
+        return;
+      }
     }
   }
 
@@ -4195,8 +4266,8 @@ export class MapComponent {
       div.style.left = `${cluster.pos[0]}px`;
       div.style.top = `${cluster.pos[1]}px`;
       div.title = isCluster
-        ? `${primary.country}: ${cluster.items.length} conflict events${fatalities > 0 ? `, ${fatalities} fatalities` : ''}`
-        : `${primary.country}${primary.admin1 ? `, ${primary.admin1}` : ''}: ${primary.eventType}${primary.fatalities > 0 ? `, ${primary.fatalities} fatalities` : ''}`;
+        ? `${countryLabel(primary.country)}: ${countPhrase('components.deckgl.tooltip.conflictEventsCount', cluster.items.length)}${fatalities > 0 ? `, ${countPhrase('components.deckgl.tooltip.fatalitiesCount', fatalities)}` : ''}`
+        : `${countryLabel(primary.country)}${primary.admin1 ? `, ${primary.admin1}` : ''}: ${primary.eventType}${primary.fatalities > 0 ? `, ${countPhrase('components.deckgl.tooltip.fatalitiesCount', primary.fatalities)}` : ''}`;
 
       if (isCluster) {
         const badge = document.createElement('span');
@@ -4229,7 +4300,7 @@ export class MapComponent {
     ].join(';');
     const closeBtn = document.createElement('button');
     closeBtn.style.cssText = 'position:absolute;top:4px;right:4px;background:none;border:none;color:#888;cursor:pointer;font-size:calc(14px * var(--wm-panel-effective-scale, 1));line-height:1;padding:2px 4px;';
-    closeBtn.setAttribute('aria-label', 'Close');
+    closeBtn.setAttribute('aria-label', t('common.close'));
     closeBtn.textContent = '×';
     closeBtn.addEventListener('click', () => tooltip.remove());
     tooltip.appendChild(closeBtn);
@@ -4253,19 +4324,19 @@ export class MapComponent {
 
     const title = document.createElement('div');
     title.style.cssText = 'font-weight:bold;color:#00d4ff;padding-right:18px;';
-    title.textContent = `\u{1F4F7} ${cam.title || cam.category || 'Webcam'}`;
+    title.textContent = `\u{1F4F7} ${cam.title || cam.category || t('components.deckgl.tooltip.webcam')}`;
     tooltip.appendChild(title);
 
     const meta = document.createElement('div');
     meta.style.cssText = 'opacity:0.7;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin-top:2px;';
-    meta.textContent = [cam.country, cam.category].filter(Boolean).join(' \u00B7 ');
+    meta.textContent = [cam.country && countryLabel(cam.country), cam.category].filter(Boolean).join(' \u00B7 ');
     if (meta.textContent) tooltip.appendChild(meta);
 
     const previewDiv = document.createElement('div');
     previewDiv.style.marginTop = '6px';
     const loadingSpan = document.createElement('span');
     loadingSpan.style.cssText = 'opacity:0.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));';
-    loadingSpan.textContent = 'Loading preview...';
+    loadingSpan.textContent = t('components.deckgl.webcam.loadingPreview');
     previewDiv.appendChild(loadingSpan);
     tooltip.appendChild(previewDiv);
 
@@ -4275,7 +4346,7 @@ export class MapComponent {
       link.target = '_blank';
       link.rel = 'noopener';
       link.style.cssText = 'display:block;margin-top:4px;color:#00d4ff;font-size:calc(11px * var(--wm-panel-effective-scale, 1));text-decoration:none;';
-      link.textContent = 'Open on Windy \u2197';
+      link.textContent = t('components.deckgl.webcam.openOnWindy');
       tooltip.appendChild(link);
     }
 
@@ -4295,7 +4366,7 @@ export class MapComponent {
           } else {
             const span = document.createElement('span');
             span.style.cssText = 'opacity:0.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));';
-            span.textContent = 'Preview unavailable';
+            span.textContent = t('components.deckgl.webcam.previewUnavailable');
             previewDiv.appendChild(span);
           }
 
@@ -4322,7 +4393,7 @@ export class MapComponent {
 
     const header = document.createElement('div');
     header.style.cssText = 'font-weight:bold;color:#00d4ff;padding-right:18px;';
-    header.textContent = `\u{1F4F7} ${cam.count} webcams — loading...`;
+    header.textContent = `\u{1F4F7} ${countPhrase('components.deckgl.webcam.countLoading', cam.count)}`;
     tooltip.appendChild(header);
 
     this.placeWebcamTooltip(tooltip, clientX, clientY);
@@ -4336,7 +4407,7 @@ export class MapComponent {
       }).then(result => {
         if (!tooltip.isConnected) return;
         const webcams = result.webcams.slice(0, 20);
-        header.textContent = `\u{1F4F7} ${webcams.length} webcams`;
+        header.textContent = `\u{1F4F7} ${countPhrase('components.deckgl.tooltip.webcamsCount', webcams.length)}`;
 
         const list = document.createElement('div');
         list.style.cssText = 'max-height:200px;overflow-y:auto;margin-top:6px;';
@@ -4344,12 +4415,12 @@ export class MapComponent {
           const item = document.createElement('div');
           item.style.cssText = 'padding:3px 2px;cursor:pointer;color:#aaa;border-bottom:1px solid rgba(255,255,255,0.08);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
           const nameSpan = document.createElement('span');
-          nameSpan.textContent = webcam.title || webcam.category || 'Webcam';
+          nameSpan.textContent = webcam.title || webcam.category || t('components.deckgl.tooltip.webcam');
           item.appendChild(nameSpan);
           if (webcam.country) {
             const cc = document.createElement('span');
             cc.style.cssText = 'float:right;opacity:0.4;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin-left:6px;';
-            cc.textContent = webcam.country;
+            cc.textContent = countryLabel(webcam.country);
             item.appendChild(cc);
           }
           item.addEventListener('mouseenter', () => { item.style.color = '#00d4ff'; });
@@ -4363,7 +4434,7 @@ export class MapComponent {
         tooltip.appendChild(list);
       }).catch(() => {
         if (!tooltip.isConnected) return;
-        header.textContent = '\u{1F4F7} Failed to load webcam list';
+        header.textContent = `\u{1F4F7} ${t('components.deckgl.webcam.listFailed')}`;
       });
     });
   }
@@ -4606,16 +4677,16 @@ export class MapComponent {
       // LOW: Default when no significant activity
       if (hasBreaking || matchedCount >= 4 || score >= 10) {
         spot.level = 'high';
-        spot.status = hasBreaking ? 'BREAKING NEWS' : 'High activity';
+        spot.activity = hasBreaking ? 'breaking' : 'high';
       } else if (matchedCount >= 2 || score >= 4) {
         spot.level = 'elevated';
-        spot.status = 'Elevated activity';
+        spot.activity = 'elevated';
       } else if (matchedCount >= 1) {
         spot.level = 'low';
-        spot.status = 'Recent mentions';
+        spot.activity = 'recent';
       } else {
         spot.level = 'low';
-        spot.status = 'Monitoring';
+        spot.activity = 'monitoring';
       }
 
       // Update dynamic escalation score
@@ -4696,7 +4767,7 @@ export class MapComponent {
 
   public initEscalationGetters(): void {
     setCIIGetter(getCachedCountryScoreValue);
-    setGeoAlertGetter(getAlertsNearLocation);
+    setGeoAlertGetter(getLoadedAlertsNearLocation);
   }
 
   public updateMilitaryForEscalation(flights: MilitaryFlight[], vessels: MilitaryVessel[]): void {

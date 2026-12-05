@@ -118,6 +118,8 @@
                       "features",
                       "pro-intelligence-suite",
                       "data-sources",
+                      "data-sources/news-and-feed-aggregation",
+                      "data-sources/energy-and-aviation-pipelines",
                       "global-procurement-intelligence",
                       "hotspots"
                     ]
@@ -196,7 +198,8 @@
                     "group": "News methodology",
                     "pages": [
                       "methodology/news-digest-and-briefing",
-                      "methodology/news-credibility"
+                      "methodology/news-credibility",
+                      "methodology/physical-verification"
                     ]
                   },
                   {
@@ -375,6 +378,7 @@
                   "mcp-jmespath",
                   "mcp-error-catalog",
                   "api-oauth",
+                  "enterprise-managed-auth",
                   "api-notifications"
                 ]
               }
@@ -423,6 +427,8 @@
                 "icon": "book-open",
                 "pages": [
                   "api-reference",
+                  "armed-conflicts-python",
+                  "chokepoint-status-api",
                   "api-versioning"
                 ]
               },
@@ -629,6 +635,10 @@
                   {
                     "group": "Leads",
                     "openapi": "api/LeadsService.openapi.yaml"
+                  },
+                  {
+                    "group": "Investigations",
+                    "openapi": "api/InvestigationsService.openapi.yaml"
                   }
                 ]
               }
@@ -766,6 +776,8 @@
                       "zh/features",
                       "zh/pro-intelligence-suite",
                       "zh/data-sources",
+                      "zh/data-sources/news-and-feed-aggregation",
+                      "zh/data-sources/energy-and-aviation-pipelines",
                       "zh/global-procurement-intelligence",
                       "zh/hotspots"
                     ]
@@ -844,7 +856,8 @@
                     "group": "新闻方法论",
                     "pages": [
                       "zh/methodology/news-digest-and-briefing",
-                      "zh/methodology/news-credibility"
+                      "zh/methodology/news-credibility",
+                      "zh/methodology/physical-verification"
                     ]
                   },
                   {
@@ -1020,6 +1033,7 @@
                   "zh/mcp-jmespath",
                   "zh/mcp-error-catalog",
                   "zh/api-oauth",
+                  "zh/enterprise-managed-auth",
                   "zh/api-notifications"
                 ]
               }
@@ -1068,6 +1082,8 @@
                 "icon": "book-open",
                 "pages": [
                   "zh/api-reference",
+                  "zh/armed-conflicts-python",
+                  "zh/chokepoint-status-api",
                   "zh/api-versioning"
                 ]
               },
@@ -1274,6 +1290,10 @@
                   {
                     "group": "线索",
                     "openapi": "api/LeadsService.openapi.yaml"
+                  },
+                  {
+                    "group": "调查",
+                    "openapi": "api/InvestigationsService.openapi.yaml"
                   }
                 ]
               }
@@ -1364,6 +1384,18 @@
     {
       "source": "/contact",
       "destination": "/support"
+    },
+    {
+      "source": "/terminal-dashboard",
+      "destination": "/cli-dashboard"
+    },
+    {
+      "source": "/desktop",
+      "destination": "/desktop-app"
+    },
+    {
+      "source": "/oauth-server",
+      "destination": "/api-oauth"
     }
   ]
 }

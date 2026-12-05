@@ -460,8 +460,10 @@ export const MARKETING_IGNORE_ERRORS: RegExp[] = [
   // (clerk.worldmonitor.app). Please try again.` on Chrome 152 / Windows at
   // `/pro`, via `onunhandledrejection`, every frame in `/pro/assets/clerk-*.js`.
   // That frame is why the `MARKETING_NETWORK_NOISE` rule in `marketingBeforeSend`
-  // cannot catch it either: Clerk's chunk lives under `/pro/assets/`, so it
-  // counts as first-party there, and the value is an `Error`, not a `TypeError`.
+  // cannot catch it either: Clerk's chunk lived under `/pro/assets/`, so it
+  // counted as first-party there, and the value is an `Error`, not a `TypeError`.
+  // Since #11671 Clerk runs as a UMD script from the Clerk Frontend API, like
+  // the dashboard; the entry stays because `ignoreErrors` is frame-blind.
   //
   // `ClerkJS:` is the SDK's own message prefix and appears in no `pro-test/src`
   // file, no `shared/` leaf and neither inline script (pinned by
@@ -474,6 +476,18 @@ export const MARKETING_IGNORE_ERRORS: RegExp[] = [
   /^ReferenceError: xbrowser is not defined$/,
   /^ReferenceError: swbrowser is not defined$/,
 ];
+
+/**
+ * The Clerk UMD scripts (clerk.browser.js, ui.browser.js) were blocked,
+ * failed to fetch, or timed out from the Clerk Frontend API: ad blocker,
+ * proxy, offline, or stalled CDN. Anchored to Clerk's `/npm/@clerk/` script
+ * path so loader misconfiguration errors (bad publishable key, missing globals
+ * after load) still report. Checked in `marketingBeforeSend` behind
+ * `event.tags?.kind === undefined` so passive loads (`load-clerk-for-nav`)
+ * stay suppressed while interactive Sign In / Checkout clicks stamped with
+ * `kind: 'auth_surface_failed'` survive.
+ */
+const CLERK_UMD_LOAD_NOISE = /^(?:(?:Error|TimeoutError): )?\[clerk\] (?:failed to load|timed out loading) https:\/\/[^\s]+\/npm\/@clerk\//;
 
 /** Sentry's own hashed SDK chunk — infrastructure, never evidence of our code. */
 const SENTRY_CHUNK_FRAME = /\/assets\/sentry-[A-Za-z0-9_-]+\.js/;
@@ -661,6 +675,14 @@ export function marketingBeforeSend<T extends PolicyEvent>(event: T): T | null {
     event.tags?.kind === undefined
     && (exceptionType === 'TypeError' || msg.startsWith('TypeError: '))
     && MARKETING_NETWORK_NOISE.test(msg.replace(/^TypeError: /, ''))
+  ) return null;
+
+  // Clerk UMD script load failure, relocated verbatim from `MARKETING_IGNORE_ERRORS`
+  // so unowned/passive loads stay suppressed while interactive Sign In / Checkout
+  // clicks claimed with `tags.kind` (`auth_surface_failed`) survive.
+  if (
+    event.tags?.kind === undefined
+    && CLERK_UMD_LOAD_NOISE.test(msg)
   ) return null;
 
   const frames = exceptionValues[0]?.stacktrace?.frames ?? [];

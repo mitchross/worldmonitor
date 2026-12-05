@@ -373,6 +373,7 @@ function overrideStringExample(key, context = {}) {
   if (key === 'range') {
     if (where.includes('consumerprice') || where.includes('consumer-prices')) return CONSUMER_PRICE_RANGE_EXAMPLE_ID;
   }
+  if (key === 'region' && (where.includes('getinteltimeline') || where.includes('get-intel-timeline'))) return 'southern-africa';
   if (key === 'regionid' && (where.includes('getno2activity') || where.includes('get-no2-activity'))) return 'yangtze-river-delta';
   if (key === 'regionid') return REGIONAL_INTELLIGENCE_EXAMPLE_ID;
   if (key === 'airlines') return 'BA';
@@ -1073,6 +1074,62 @@ function getSearchClaimHeadlinesExample() {
   };
 }
 
+function getVerifyClaimPhysicalExample() {
+  return {
+    physicalState: 'sensor-corroborated',
+    observations: [
+      {
+        modality: 'orbital',
+        state: 'blind',
+        summary: '1 imaging satellite pass(es) occurred in window, with no published STAC acquisition yet.',
+        sourceKey: 'orbital:point-passes:v1',
+        evidenceIds: [],
+        reasonCode: 'orbital_no_published_acquisition',
+      },
+      {
+        modality: 'thermal',
+        state: 'corroborated',
+        summary: 'Thermal anomaly matched (1 FIRMS detection, 0 escalation clusters within 50 km).',
+        observedAtMs: 1774999940000,
+        distanceKm: 1.2,
+        sourceKey: 'wildfire:fires:v1',
+        evidenceIds: ['firms:synthetic-1'],
+        reasonCode: 'thermal_anomaly_matched',
+      },
+    ],
+    mediaOrigins: [],
+    verdictTrace: {
+      claim: 'Synthetic refinery fire claim',
+      claimCategory: 'fire_industrial',
+      resolvedSpacetime: {
+        lat: 40.7128,
+        lon: -74.006,
+        radiusKm: 35,
+        windowStartMs: 1774913600000,
+        windowEndMs: 1775021600000,
+        source: 'explicit',
+        locationConfidence: 1.0,
+        placeLabel: '',
+      },
+      locationAbstained: false,
+      sensorsQueried: ['orbital', 'thermal'],
+      evidenceIds: ['firms:synthetic-1'],
+      rulesEvaluated: [
+        'rule:sensor_aggregation',
+        'rule:location_confidence_gate',
+        'rule:media_only_fallback',
+        'rule:recycled_media_override',
+      ],
+      overrides: [],
+      finalState: 'sensor-corroborated',
+    },
+    degraded: false,
+    // server/__tests__/verify-claim-physical.test.ts holds this caveat to PHYSICAL_VERDICT_CAVEAT.
+    caveat: 'Sensor observability, not a truth ruling: corroborated means a physical feed recorded an anomaly in the claimed window; blind or unavailable means the sensor could not observe it.',
+    generatedAtMs: 1775000000000,
+  };
+}
+
 // SearchFactChecks (#9094) returns a fixed caveat and one of three states; the
 // generic builder published a timestamp caveat and state "example". The
 // fact-check is synthetic: no real fact-checker, rating or article is cited.
@@ -1365,6 +1422,13 @@ function exampleForSchema(schema, spec, context = {}, depth = 0, seen = new Set(
     && String(context.name ?? '').toLowerCase().endsWith('response')
   ) {
     return getYoutubeLiveStreamInfoExample();
+  }
+  if (
+    depth === 0
+    && String(context.operationId ?? '').toLowerCase() === 'verifyclaimphysical'
+    && (context.exampleSurface === 'response' || String(context.name ?? '').toLowerCase().endsWith('response'))
+  ) {
+    return getVerifyClaimPhysicalExample();
   }
   if (
     depth === 0
