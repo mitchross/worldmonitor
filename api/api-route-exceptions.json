@@ -598,6 +598,20 @@
       "removal_issue": null
     },
     {
+      "path": "api/oauth/revoke.ts",
+      "category": "external-protocol",
+      "reason": "OAuth 2.0 token revocation endpoint (RFC 7009). application/x-www-form-urlencoded request body and empty HTTP 200 response; shape fixed by the spec.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/oauth/ema-trusted-issuer.ts",
+      "category": "external-protocol",
+      "reason": "Claude Enterprise Managed Auth express setup endpoint. Claude PUTs {ema_issuer} with a single-use setup bearer token and reads {aud_tenant}; request and response shapes are fixed by Claude's connector protocol.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
       "path": "api/oauth/authorize-pro.ts",
       "category": "external-protocol",
       "reason": "OAuth 2.0 bounce-back from the apex /mcp-grant Clerk-protected consent flow (plan 2026-05-10-001 U5). GET-only edge handler that HMAC-verifies the signed grant, atomically consumes both `mcp-grant:<n>` and `oauth:nonce:<n>` Redis one-shots, issues a Convex `mcpProTokens` row, writes `oauth:code:<code>` with `{kind:'pro', userId, mcpTokenId, ...}`, and 302s to the registered redirect_uri. Response shape (HTML error pages + 302 redirect) is dictated by RFC 6749 — same external-protocol constraint as api/oauth/authorize.js.",
@@ -899,6 +913,13 @@
       "removal_issue": null
     },
     {
+      "path": "api/internal/mcp.ts",
+      "category": "internal-helper",
+      "reason": "Owner-only read-only Streamable HTTP MCP server exposing experiment/acceptance readouts, daily digest archive, and typed admin diagnostics (entitlements, Sentry, seed health, Resend) behind dedicated INTERNAL_MCP_OWNER_TOKEN bearer auth. Intentionally isolated from the public /mcp server and never part of the versioned public API.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
       "path": "api/internal/mcp-grant-mint.ts",
       "category": "internal-helper",
       "reason": "Apex-domain bridge endpoint for the cross-subdomain Pro MCP authorization flow (plan 2026-05-10-001 U3). POST {nonce} from the Clerk-protected /mcp-grant SPA on worldmonitor.app; returns a fixed-host redirect URL with a HMAC-signed grant token to api.worldmonitor.app/oauth/authorize-pro. Shape is an implementation detail of the bounce-via-apex consent flow — exposing it as a versioned product API would publish internal OAuth plumbing.",
@@ -913,10 +934,31 @@
       "removal_issue": null
     },
     {
+      "path": "api/internal/mcp-upgrade-context.ts",
+      "category": "internal-helper",
+      "reason": "Same-origin Clerk-authenticated eligibility and dynamic offer context for the unlisted /mcp-upgrade browser checkout bridge. Verifies uncached entitlement state and non-ChatGPT MCP proof server-side without publishing the MCP-only offer into public product APIs.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/internal/mcp-upgrade-checkout.ts",
+      "category": "internal-helper",
+      "reason": "Same-origin Clerk-authenticated checkout relay for the unlisted /mcp-upgrade browser bridge. Re-verifies free non-ChatGPT MCP eligibility and live session status server-side before creating a Dodo session via Convex /relay/create-checkout with server-hardcoded checkoutChannel and productId.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
       "path": "api/me/entitlement.ts",
       "category": "internal-helper",
       "reason": "Thin wrapper over the canonical server/_shared/premium-check.ts isCallerPremium helper — returns { isPro: boolean } for the /pro marketing bundle so it can swap upgrade CTAs for a dashboard link when the visitor is already a paying Pro user. Not a product data API: the authoritative gates live in panel-gating.ts (frontend), isCallerPremium (per-handler), and gateway.ts PREMIUM_RPC_PATHS (Bearer gate). This endpoint exists purely to let the separate pro-test bundle (no Convex client, no gateway client) ask the same question without reimplementing the two-signal check. Shape is unversioned by design — flip a boolean and ship.",
       "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/me/ensure-user.ts",
+      "category": "internal-helper",
+      "reason": "Thin authenticated relay for the /pro marketing bundle (pro-test/, which intentionally bundles no Convex client) to call Convex /api/users/ensure-record on sign-up/sign-in so /pro-only accounts receive a canonical Convex users row immediately instead of waiting for a /dashboard visit. Not a product data API: delegates identity and validation directly to api.users.ensureRecord.",
+      "owner": "@koala73",
       "removal_issue": null
     },
     {

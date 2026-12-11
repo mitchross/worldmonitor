@@ -18,12 +18,13 @@ import {
   type AlertRuleShapeCode,
   ORBITAL_SITE_ALERT_EVENT_TYPES,
   RESERVOIR_ALERT_EVENT_TYPE,
+  INTELLIGENCE_FINDING_EVENT_TYPE,
   resolveRuleEnabled,
   RULE_ENABLED_INTENTS,
   type ResolvedRuleEnabled,
   type RuleSaveResult,
 } from "../shared/alert-rule-shape";
-import { mergeEntitlementFeatures } from "./lib/entitlements";
+import { rowFeatures } from "./lib/entitlements";
 import { assertAlertCapabilities, freeAccountCountryUnionCount, loadAlertCapabilities } from "./lib/alertCapabilities";
 import { seedCountriesForRule } from "./lib/alertScopeSeed";
 import { ALERT_CAPABILITY_VIOLATION_CODES } from "../shared/alert-capabilities";
@@ -135,6 +136,21 @@ async function assertAlertCapabilitiesFor(
         countryUnion.countries,
       ),
     };
+  }
+  if (
+    caps.requireCountryScope &&
+    state.enabled !== false &&
+    state.effectiveCountriesCount === 0 &&
+    state.effectiveBeatsCount === undefined
+  ) {
+    const beatRows = await ctx.db
+      .query("followedBeats")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .collect();
+    const hasBeat = beatRows.some((row) => Array.isArray(row.beats) && row.beats.length > 0);
+    if (hasBeat) {
+      state = { ...state, effectiveBeatsCount: 1 };
+    }
   }
   assertAlertCapabilities(caps, state);
 }
@@ -321,7 +337,7 @@ function normalizeChokepoints(input: string[]): string[] {
 }
 
 /**
- * Binary Pro gate, kept ONLY for the orbital-site and reservoir rungs below.
+ * Binary Pro gate, kept ONLY for the orbital-site, reservoir and intelligence-finding rungs below.
  * Every other write path validates against the caller's alert-ladder
  * capabilities (#4273, lib/alertCapabilities.ts); orbital watched-site and
  * reservoir level alerts are not on the ladder — they are Pro-only outright,
@@ -391,6 +407,34 @@ async function assertReservoirAlertEntitlement(
   if (wantsEvent || (args.reservoirAlert?.reservoirs.length ?? 0) > 0) await assertProEntitlement(ctx, userId);
 }
 
+/** Intelligence findings are Pro-only on every writer: asking for the event type creates the rule. */
+async function assertIntelligenceFindingEntitlement(
+  ctx: MutationCtx,
+  userId: string,
+  args: { eventTypes?: string[] },
+): Promise<void> {
+  if (args.eventTypes?.includes(INTELLIGENCE_FINDING_EVENT_TYPE)) await assertProEntitlement(ctx, userId);
+}
+
+async function maybeClearAlertsEmailOptOut(
+  ctx: MutationCtx,
+  userId: string,
+  channels: readonly string[] | undefined,
+  digestMode: string | undefined,
+  enabled: boolean,
+): Promise<void> {
+  if (!enabled) return;
+  if (digestMode !== undefined && digestMode !== "realtime") return;
+  if (!Array.isArray(channels) || !channels.includes("email")) return;
+  const user = await ctx.db
+    .query("users")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .first();
+  if (user && user.alertsEmailOptOut === true) {
+    await ctx.db.patch(user._id, { alertsEmailOptOut: false });
+  }
+}
+
 export const getAlertRulesByUserId = internalQuery({
   args: { userId: v.string() },
   handler: async (ctx, args) => {
@@ -427,6 +471,7 @@ export const setAlertRulesForUser = internalMutation({
     assertRuleShape(args);
     await assertOrbitalAlertEntitlement(ctx, args.userId, args);
     await assertReservoirAlertEntitlement(ctx, args.userId, args);
+    await assertIntelligenceFindingEntitlement(ctx, args.userId, args);
     const { userId, ...rest } = args;
     const eventTypes = dedupeStrings(rest.eventTypes);
     const channels = dedupeStrings(rest.channels);
@@ -461,6 +506,7 @@ export const setAlertRulesForUser = internalMutation({
         // setNotificationConfigForUser.
         enabled,
         effectiveCountriesCount: (normalizedCountries ?? existing?.countries ?? []).length,
+        effectiveDigestMode: existing?.digestMode,
         // Judge the union when this call writes the scope AND when it
         // re-enables a row carrying a stored scope: staging disabled variant
         // rows and enabling them without resending `countries` must not
@@ -512,6 +558,7 @@ export const setAlertRulesForUser = internalMutation({
         updatedAt: now,
       });
     }
+    await maybeClearAlertsEmailOptOut(ctx, userId, channels, pair.digestMode, result.enabled);
     return result;
   },
 });
@@ -593,18 +640,17 @@ export const setDigestSettingsForUser = internalMutation({
       : undefined;
     if (enforceEntitlement) {
       // `digestMode` is a required arg here, so it is always judged;
-      // countries only when sent — see setNotificationConfigForUser. A
-      // countries write also carries the effective enabled state so the
-      // worldwide-scope rung fires for `[]` on an enabled row, exactly as the
-      // sibling mutations judge it (CodeRabbit review, 2026-11-14).
+      // countries only when sent — see setNotificationConfigForUser. Always
+      // pass the effective enabled state, country count, and digest mode so
+      // switching an enabled unscoped trial digest rule back to `realtime`
+      // without resending `countries` still trips ALERT_COUNTRY_SCOPE_REQUIRED.
       await assertAlertCapabilitiesFor(ctx, userId, {
         digestMode: pair.digestMode,
+        enabled: ruleEnabled,
+        effectiveCountriesCount: (normalizedCountries ?? existing?.countries ?? []).length,
+        effectiveDigestMode: pair.digestMode,
         ...(normalizedCountries !== undefined
-          ? {
-              countriesCount: normalizedCountries.length,
-              enabled: ruleEnabled,
-              effectiveCountriesCount: normalizedCountries.length,
-            }
+          ? { countriesCount: normalizedCountries.length }
           : {}),
       }, normalizedCountries !== undefined
         ? { variant, countries: normalizedCountries }
@@ -651,7 +697,10 @@ export const setQuietHoursForUser = internalMutation({
       const effectiveStart = rest.quietHoursStart ?? existing?.quietHoursStart;
       const effectiveEnd = rest.quietHoursEnd ?? existing?.quietHoursEnd;
       if (effectiveStart !== undefined && effectiveEnd !== undefined && effectiveStart === effectiveEnd) {
-        throw new ConvexError("quietHoursStart and quietHoursEnd must differ (same value = no quiet window)");
+        throw new ConvexError({
+          code: "QUIET_HOURS_SAME_HOUR",
+          message: "Quiet hours need different start and end hours.",
+        });
       }
     }
 
@@ -678,14 +727,19 @@ export const setQuietHoursForUser = internalMutation({
         countriesCount: normalizedCountries.length,
         enabled: ruleEnabled,
         effectiveCountriesCount: normalizedCountries.length,
+        effectiveDigestMode: existing?.digestMode,
       }, { variant: rest.variant, countries: normalizedCountries });
     }
+    // Only quietHoursEnabled is required. db.patch deletes a field passed as
+    // undefined, so an omitted window/timezone/override must stay out of the
+    // patch: a partial save keeps the stored value, as the start/end check
+    // above already assumes.
     const patch = {
       quietHoursEnabled: rest.quietHoursEnabled,
-      quietHoursStart: rest.quietHoursStart,
-      quietHoursEnd: rest.quietHoursEnd,
-      quietHoursTimezone: rest.quietHoursTimezone,
-      quietHoursOverride: rest.quietHoursOverride,
+      ...(rest.quietHoursStart !== undefined ? { quietHoursStart: rest.quietHoursStart } : {}),
+      ...(rest.quietHoursEnd !== undefined ? { quietHoursEnd: rest.quietHoursEnd } : {}),
+      ...(rest.quietHoursTimezone !== undefined ? { quietHoursTimezone: rest.quietHoursTimezone } : {}),
+      ...(rest.quietHoursOverride !== undefined ? { quietHoursOverride: rest.quietHoursOverride } : {}),
       updatedAt: now,
       ...(normalizedCountries !== undefined ? { countries: normalizedCountries } : {}),
     };
@@ -700,6 +754,44 @@ export const setQuietHoursForUser = internalMutation({
         ...patch,
       });
     }
+  },
+});
+
+/**
+ * Update only the ticker scope of a rule that is still enabled and opted in.
+ * Returns the rule's stored tickers after the call, or null when no enabled
+ * opted-in rule exists, so a client can track the scope a skipped
+ * compare-and-set left in place.
+ */
+export const syncWatchlistTickersForUser = internalMutation({
+  args: {
+    userId: v.string(),
+    variant: v.string(),
+    tickers: v.array(v.string()),
+    expectedWatchlistTickers: v.optional(v.array(v.string())),
+  },
+  handler: async (ctx, { userId, variant, tickers, expectedWatchlistTickers }) => {
+    await assertAccountWritable(ctx, userId);
+    assertRuleShape({ variant });
+    const existing = await ctx.db.query("alertRules")
+      .withIndex("by_user_variant", (q) => q.eq("userId", userId).eq("variant", variant))
+      .unique();
+    if (!existing?.enabled || !existing.eventTypes.includes("watchlist_story_alert")) return null;
+
+    const storedTickers = normalizeTickers(existing.tickers ?? []);
+    if (expectedWatchlistTickers !== undefined) {
+      const expected = normalizeTickers(expectedWatchlistTickers);
+      const stored = new Set(storedTickers);
+      if (expected.length !== stored.size || !expected.every((ticker) => stored.has(ticker))) {
+        return { tickers: storedTickers };
+      }
+    }
+
+    // The rule's country scope and delivery mode can predate today's limits.
+    // The relay still applies delivery limits to those fields.
+    const nextTickers = normalizeTickers(tickers);
+    await ctx.db.patch(existing._id, { tickers: nextTickers, updatedAt: Date.now() });
+    return { tickers: nextTickers };
   },
 });
 
@@ -746,6 +838,7 @@ export const setNotificationConfigForUser = internalMutation({
     // needs the same gates the *ForUser paths carry.
     await assertOrbitalAlertEntitlement(ctx, args.userId, args);
     await assertReservoirAlertEntitlement(ctx, args.userId, args);
+    await assertIntelligenceFindingEntitlement(ctx, args.userId, args);
     const { userId, variant } = args;
     const eventTypes = args.eventTypes !== undefined ? dedupeStrings(args.eventTypes) : undefined;
     const channels = args.channels !== undefined ? dedupeStrings(args.channels) : undefined;
@@ -822,6 +915,7 @@ export const setNotificationConfigForUser = internalMutation({
         // ladder does not include. Disables stay allowed.
         enabled: enabled ?? existing?.enabled ?? true,
         effectiveCountriesCount: (normalizedCountries ?? existing?.countries ?? []).length,
+        effectiveDigestMode: pair.digestMode,
         // Union also judged on a re-enable without countries — see the sister
         // comment in setAlertRulesForUser (Strix review 7).
       }, normalizedCountries !== undefined || (enabled === true && existing?.enabled === false)
@@ -869,6 +963,7 @@ export const setNotificationConfigForUser = internalMutation({
         updatedAt: now,
       });
     }
+    await maybeClearAlertsEmailOptOut(ctx, userId, channels ?? existing?.channels, pair.digestMode, result.enabled);
     return result;
   },
 });
@@ -941,7 +1036,7 @@ export const listPaidUserIds = internalQuery({
       .paginate({ cursor: args.cursor, numItems: clampPageItems(args.numItems), maximumBytesRead: RULES_PAGE_MAX_BYTES });
     return {
       page: result.page
-        .filter((e) => (mergeEntitlementFeatures(e.planKey, e.features).tier ?? 0) >= 1)
+        .filter((e) => (rowFeatures(e, args.now).tier ?? 0) >= 1)
         .map((e) => e.userId),
       continueCursor: result.continueCursor,
       isDone: result.isDone,

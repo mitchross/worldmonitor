@@ -12,6 +12,13 @@
 
 import * as Sentry from '@sentry/react';
 import { createTimeoutSignal } from './timeout-signal';
+import {
+  fetchWithProFailover,
+  resolveProEndpointFallbackUrl,
+} from '../../../shared/checkout-api-origin';
+import { PLAN_CHANGE_REFUSAL_KINDS } from '../../../shared/plan-change-refusals';
+
+const PLAN_CHANGE_REFUSAL_KIND_SET: ReadonlySet<string> = new Set<string>(PLAN_CHANGE_REFUSAL_KINDS);
 
 export const IN_PLACE_UPGRADE_SOURCE_PLANS: ReadonlySet<string> = new Set(['pro_monthly', 'pro_monthly_mcp', 'pro_annual']);
 
@@ -106,6 +113,14 @@ function buildSwitchPreviewBody(preview: SwitchPreview): string {
   );
 }
 
+// Dodo declined the charge and the server kept the old plan
+// (PLAN_CHANGE_PAYMENT_FAILED). Every plan change shows this, and it is not
+// reported: the user can see and fix it.
+const PAYMENT_DECLINED = 'PLAN_CHANGE_PAYMENT_FAILED';
+const DECLINED_TITLE = 'Payment declined';
+const DECLINED_BODY =
+  'Your payment was declined and your plan has not changed. Update your payment method in the billing portal, then try again.';
+
 const SWITCH_TITLE = 'Switch to Pro Yearly';
 const SWITCH_CONFIRM_LABEL = 'Switch now';
 const SWITCH_DISMISS_LABEL = 'Not now';
@@ -149,7 +164,7 @@ interface UpgradeCallResult {
 // switch call is never retried on the other route.
 type PlanChangeRoute = 'pro-business-upgrade' | 'pro-annual-switch' | 'api-starter-switch';
 
-async function callUpgrade(
+export async function callUpgrade(
   apiBase: string,
   token: string,
   confirm: boolean,
@@ -161,18 +176,31 @@ async function callUpgrade(
   } = {},
   route: PlanChangeRoute = 'pro-business-upgrade',
 ): Promise<UpgradeCallResult> {
+  const primaryUrl = `${apiBase}/${route}`;
+  // Speculative api-starter-switch previews (`confirm: false`) run ahead of
+  // every API Starter checkout; keep them single-shot so a pre-relay Convex or
+  // blocked host falls straight through to create-checkout (which has its own
+  // cross-host failover). Confirmed plan changes and 409-triggered quotes fail
+  // over once while preserving Idempotency-Key.
+  const fallbackUrl = confirm || route !== 'api-starter-switch'
+    ? resolveProEndpointFallbackUrl(apiBase, `/${route}`)
+    : undefined;
+  const idempotencyKey = confirm ? crypto.randomUUID() : undefined;
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+    'Content-Type': 'application/json',
+    ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+  };
+  const body = JSON.stringify({ confirm, ...extra });
+  const send = (url: string): Promise<Response> => fetch(url, {
+    method: 'POST',
+    headers,
+    body,
+    // Past the edge route's 25 s cap, so the route's answer arrives first.
+    signal: createTimeoutSignal(30_000),
+  });
   try {
-    const resp = await fetch(`${apiBase}/${route}`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-        ...(confirm ? { 'Idempotency-Key': crypto.randomUUID() } : {}),
-      },
-      body: JSON.stringify({ confirm, ...extra }),
-      // Past the edge route's 25 s cap, so the route's answer arrives first.
-      signal: createTimeoutSignal(30_000),
-    });
+    const resp = await fetchWithProFailover(primaryUrl, fallbackUrl, send);
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       return { ok: false, data: {}, error: typeof data?.error === 'string' ? data.error : `http_${resp.status}` };
@@ -268,6 +296,16 @@ function showDialog(options: {
  * Previews the prorated charge, confirms, and applies the upgrade. Runs
  * `fallback` (the guided cancel-then-rebuy dialog) when no preview comes back.
  */
+function showDeclined(openPortal: () => void): void {
+  showDialog({
+    title: DECLINED_TITLE,
+    body: DECLINED_BODY,
+    confirmLabel: 'Open billing portal',
+    dismissLabel: 'Close',
+    onConfirm: openPortal,
+  });
+}
+
 export async function runProBusinessUpgradeFlow(options: {
   apiBase: string;
   planDisplayName: string;
@@ -295,10 +333,12 @@ export async function runProBusinessUpgradeFlow(options: {
       });
       return;
     }
-    Sentry.captureMessage('Pro Business upgrade preview unavailable', {
-      level: 'warning',
-      tags: { surface: 'pro-marketing', code: preview.error },
-    });
+    if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(preview.error)) {
+      Sentry.captureMessage('Pro Business upgrade preview unavailable', {
+        level: 'warning',
+        tags: { surface: 'pro-marketing', code: preview.error },
+      });
+    }
     options.fallback();
     return;
   }
@@ -355,10 +395,16 @@ export async function runProBusinessUpgradeFlow(options: {
           });
           return;
         }
-        Sentry.captureMessage('Pro Business upgrade failed', {
-          level: 'warning',
-          tags: { surface: 'pro-marketing', code: applied.error },
-        });
+        if (applied.error === PAYMENT_DECLINED) {
+          showDeclined(options.openPortal);
+          return;
+        }
+        if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(applied.error)) {
+          Sentry.captureMessage('Pro Business upgrade failed', {
+            level: 'warning',
+            tags: { surface: 'pro-marketing', code: applied.error },
+          });
+        }
         showDialog({
           title: 'Upgrade not confirmed',
           body: UPGRADE_FAILED_BODY,
@@ -434,10 +480,12 @@ export async function runProAnnualSwitchFlow(options: {
       });
       return null;
     }
-    Sentry.captureMessage('Pro Yearly switch preview unavailable', {
-      level: 'warning',
-      tags: { surface: 'pro-marketing', code: result.error || 'unexpected_shape' },
-    });
+    if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(result.error)) {
+      Sentry.captureMessage('Pro Yearly switch preview unavailable', {
+        level: 'warning',
+        tags: { surface: 'pro-marketing', code: result.error || 'unexpected_shape' },
+      });
+    }
     onFailure();
     return null;
   };
@@ -500,10 +548,16 @@ export async function runProAnnualSwitchFlow(options: {
             if (fresh) showQuote(fresh, lostOffer ? SWITCH_QUOTE_CHANGED_NOTICE : SWITCH_CHARGE_CHANGED_NOTICE);
             return;
           }
-          Sentry.captureMessage('Pro Yearly switch failed', {
-            level: 'warning',
-            tags: { surface: 'pro-marketing', code: applied.error || 'unexpected_shape' },
-          });
+          if (applied.error === PAYMENT_DECLINED) {
+            showDeclined(options.openPortal);
+            return;
+          }
+          if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(applied.error)) {
+            Sentry.captureMessage('Pro Yearly switch failed', {
+              level: 'warning',
+              tags: { surface: 'pro-marketing', code: applied.error || 'unexpected_shape' },
+            });
+          }
           closeOnly(SWITCH_FAILED_TITLE, SWITCH_FAILED_BODY);
         })();
       },
@@ -648,10 +702,12 @@ export async function runApiStarterSwitchFlow(options: {
       return 'shown';
     }
     if (API_SWITCH_HOLDER_ERRORS.has(result.error)) {
-      Sentry.captureMessage('API Starter switch preview unavailable', {
-        level: 'warning',
-        tags: { surface: 'pro-marketing', code: result.error },
-      });
+      if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(result.error)) {
+        Sentry.captureMessage('API Starter switch preview unavailable', {
+          level: 'warning',
+          tags: { surface: 'pro-marketing', code: result.error },
+        });
+      }
       closeOnly(API_SWITCH_TITLE, API_SWITCH_UNAVAILABLE_BODY);
       return 'shown';
     }
@@ -706,10 +762,16 @@ export async function runApiStarterSwitchFlow(options: {
             else if (fresh !== 'shown') showQuote(fresh, API_SWITCH_CHARGE_CHANGED_NOTICE);
             return;
           }
-          Sentry.captureMessage('API Starter switch failed', {
-            level: 'warning',
-            tags: { surface: 'pro-marketing', code: applied.error || 'unexpected_shape' },
-          });
+          if (applied.error === PAYMENT_DECLINED) {
+            showDeclined(options.openPortal);
+            return;
+          }
+          if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(applied.error)) {
+            Sentry.captureMessage('API Starter switch failed', {
+              level: 'warning',
+              tags: { surface: 'pro-marketing', code: applied.error || 'unexpected_shape' },
+            });
+          }
           closeOnly(API_SWITCH_FAILED_TITLE, API_SWITCH_FAILED_BODY);
         })();
       },

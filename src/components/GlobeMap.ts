@@ -7,9 +7,7 @@ import { bindMapControlDisclosure } from './map-control-disclosure';
  *
  * Architecture mirrors Sentinel (sentinel.axonia.us):
  *  - globe.gl v2 (new Globe(element, config))
- *  - Earth texture: /textures/earth-topo-bathy.jpg
- *  - Night sky background: /textures/night-sky.png
- *  - Specular/water map: /textures/earth-water.png
+ *  - Earth texture: /textures/earth-topo-bathy.webp (or /textures/earth-blue-marble.webp)
  *  - Atmosphere: #4466cc glow via built-in Fresnel shader
  *  - All markers via htmlElementsData (single merged array with _kind discriminator)
  *  - Auto-rotate after 60 s of inactivity
@@ -22,10 +20,14 @@ import type { NewsLocationMarker as NewsLocationInput } from '@/types';
 import type { GlobeInstance, ConfigOptions } from 'globe.gl';
 import { INTEL_HOTSPOTS, CONFLICT_ZONES, STRATEGIC_WATERWAYS } from '@/config/geo';
 import { getCachedMilitaryBases, preloadMilitaryBases } from '@/services/military-base-config';
-import { NUCLEAR_FACILITIES, SPACEPORTS, ECONOMIC_CENTERS, CRITICAL_MINERALS, UNDERSEA_CABLES } from '@/config/geo-map';
+import { pickClusterAnchor } from '@/services/military-cluster-anchor';
+import { ensurePipelineRoutes, getCachedPipelineRoutes, resolveStaticPipelineRoutes, type PipelineRouteSet } from '@/services/pipeline-routes';
+import { NUCLEAR_FACILITIES, SPACEPORTS, ECONOMIC_CENTERS, CRITICAL_MINERALS, UNDERSEA_CABLES, getCableSegments } from '@/config/geo-map';
 import { PIPELINES } from '@/config/pipelines';
-import { getLocale, I18N_RESOURCES_LOADED_EVENT, initI18n, t } from '@/services/i18n';
+import { getCurrentLanguageTag, getLocale, I18N_RESOURCES_LOADED_EVENT, initI18n, t } from '@/services/i18n';
 import type { ReservoirLevel } from '@/services/climate';
+import type { CyberIncident } from '../../shared/cyber-incidents';
+import { cyberIncidentCountryName, cyberIncidentCssColor, cyberIncidentKindLabel, cyberIncidentTitle, orderCyberIncidentsForDrawing } from './map/cyber-incident-style';
 import { sweptSwath, type OrbitalTarget, type PassTrack, type TrackPoint } from '@/services/orbital/track-geometry';
 import { reservoirHeadline, reservoirTone, statusLabel as reservoirStatusLabel } from './reservoir-levels-view';
 import { SITE_VARIANT } from '@/config/variant';
@@ -45,12 +47,16 @@ import { getAuthState } from '@/services/auth-state';
 import { resolveTradeRouteSegments, type TradeRouteSegment } from '@/config/trade-routes';
 import { GAMMA_IRRADIATORS } from '@/config/irradiators';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
+import { aiDataCenterDotRadius, aiDataCenterSizingMW } from './map/data-center-dot-style';
+import { markerStackOffsets } from './marker-stack-offsets';
 import { getCountryMapBbox, getCountriesGeoJson, getCountryAtCoordinates, getCountryNameByCode } from '@/services/country-geometry';
 import { escapeHtml } from '@/utils/sanitize';
+import { hasPlottableCoords } from '@/utils/plottable-coords';
+import { baseTypeLabel, countPhrase, countryLabel, lookupLabel, repairShipStatusLabel, severityLabel, statusLabel } from './map-popup-i18n';
 import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { trackedSatelliteType } from '@/services/orbital/yaogan-class';
 import { installLongPressContextMenu, isMapControlTarget } from '@/utils/long-press';
-import { parseTimestamp, timeRangeCutoff } from '@/utils/time-range';
+import { intervalOverlapsTimeRange, outageTimeRangeCutoff, parseTimestamp, timeRangeCutoff } from '@/utils/time-range';
 import type { FocusFitBounds } from '@/utils/focus-map';
 import { corroborationLabelHtml } from '@/utils/corroboration-flag';
 import { showLayerWarning } from '@/utils/layer-warning';
@@ -64,17 +70,18 @@ import {
   type GlobeLayerTruncation,
   type GlobeMarkerGroup,
 } from '@/utils/globe-marker-budget';
-import { renderLayerTruncationBadges } from '@/utils/layer-truncation-badge';
+import { renderLayerTruncationBadges, type LayerFeedCap } from '@/utils/layer-truncation-badge';
 import type { FeatureCollection, Geometry } from 'geojson';
 import type { MapLayers, Hotspot, MilitaryFlight, MilitaryVessel, MilitaryVesselCluster, NaturalEvent, InternetOutage, CyberThreat, SocialUnrestEvent, UcdpGeoEvent, MilitaryBase, GammaIrradiator, Spaceport, EconomicCenter, StrategicWaterway, CriticalMineralProject, AIDataCenter, UnderseaCable, Pipeline, CableAdvisory, RepairShip, AisDisruptionEvent, AisDensityZone, AisDisruptionType } from '@/types';
 import type { Earthquake } from '@/services/earthquakes';
 import type { AirportDelayAlert } from '@/services/aviation';
-import { MapPopup } from './MapPopup';
+import { MapPopup, weatherPopupContent } from './MapPopup';
+import { formatSceneTime } from './map-popup-imagery';
 import { fireDetectionPopupData } from './map-popup-fire';
 import type { GetChokepointStatusResponse } from '@/services/supply-chain';
 import type { MapContainerState, MapView, TimeRange } from './MapContainer';
 import type { CountryClickPayload } from './DeckGLMap';
-import type { WeatherAlert } from '@/services/weather';
+import { groupWeatherAlertsByPoint, type WeatherAlert } from '@/services/weather';
 import { type IranEvent, getIranEventHexColor } from '@/services/conflict';
 import type { CrossBorderData, CrossBorderPoint, DisplacementFlow } from '@/services/displacement';
 import { createCrossBorderMarker, crossBorderMarkerOffsets, renderCrossBorderDetails } from './cross-border-marker';
@@ -87,6 +94,7 @@ import { getCategoryStyle } from '@/services/webcams';
 import { mountWebcamPinButton } from '@/services/webcams/pinned-store';
 import type { WebcamEntry, WebcamCluster } from '@/generated/client/worldmonitor/webcam/v1/service_client';
 import type { TrafficAnomaly as ProtoTrafficAnomaly, DdosLocationHit } from '@/generated/client/worldmonitor/infrastructure/v1/service_client';
+import { ddosLayerShares, ddosMarkerHex, ddosMarkerLayer, mergeDdosTargetLocations } from './ddos-map-locations';
 import type { RadiationObservation } from '@/services/radiation';
 import type { ScenarioVisualState } from '@/config/scenario-templates';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
@@ -96,7 +104,7 @@ import {
   getPremiumLayerPresentation,
   PremiumLayerGate,
 } from './premium-layer-gate';
-import { globeAltitudeToMapZoom, mapZoomToGlobeAltitude } from '@/utils/globe-zoom';
+import { GLOBE_TEXTURE_MAX_ZOOM, globeAltitudeToMapZoom, mapZoomToGlobeAltitude } from '@/utils/globe-zoom';
 import { globeCenterForOffset, isOnVisibleHemisphere, type ScreenOffset } from '@/utils/map-point-offset';
 import { headingToCompass } from '@/utils/heading-to-compass';
 import { vesselTypeLabel } from '@/utils/vessel-type-label';
@@ -186,9 +194,8 @@ interface ClusterMarker extends BaseMarker {
 }
 interface WeatherMarker extends BaseMarker {
   _kind: 'weather';
-  id: string;
-  severity: string;
-  headline: string;
+  /** Every alert at this point, most severe first. */
+  alerts: WeatherAlert[];
 }
 interface NaturalMarker extends BaseMarker {
   _kind: 'natural';
@@ -206,6 +213,7 @@ interface IranMarker extends BaseMarker {
 }
 interface OutageMarker extends BaseMarker {
   _kind: 'outage';
+  _endTime?: number | null;
   id: string;
   title: string;
   severity: string;
@@ -213,6 +221,7 @@ interface OutageMarker extends BaseMarker {
 }
 interface TrafficAnomalyMarker extends BaseMarker {
   _kind: 'trafficAnomaly';
+  _endTime?: number | null;
   id: string;
   type: string;
   locationName: string;
@@ -222,6 +231,8 @@ interface DdosHitMarker extends BaseMarker {
   id: string;
   countryName: string;
   percentage: number;
+  layer3Percentage: number | null;
+  layer7Percentage: number | null;
 }
 interface CyberMarker extends BaseMarker {
   _kind: 'cyber';
@@ -366,6 +377,8 @@ interface EconomicMarker extends BaseMarker {
   country: string;
   description: string;
 }
+/** The WebGL map zoom whose Data Centers circle sizes the globe reuses. */
+const GLOBE_DATACENTER_SIZE_ZOOM = 2;
 interface DatacenterMarker extends BaseMarker {
   _kind: 'datacenter';
   id: string;
@@ -373,6 +386,13 @@ interface DatacenterMarker extends BaseMarker {
   owner: string;
   country: string;
   chipType: string;
+  planned: boolean;
+  /** Megawatts the circle is sized by (reported, or estimated from GPUs); also sets the draw order. */
+  sizingMW: number;
+  /** Circle diameter in pixels, from the shared Data Centers power scale. */
+  sizePx: number;
+  /** Screen offset that fans out rows sharing one site. */
+  _offset?: [number, number];
 }
 interface WaterwayMarker extends BaseMarker {
   _kind: 'waterway';
@@ -408,6 +428,7 @@ interface NotamRingMarker extends BaseMarker {
 interface NewsLocationMarker extends BaseMarker {
   _kind: 'newsLocation';
   id: string;
+  news: NewsLocationInput;
   article?: NewsLocationInput['article'];
   title: string;
   threatLevel: string;
@@ -450,6 +471,11 @@ interface ReservoirMarker extends BaseMarker {
   _kind: 'reservoirLevel';
   id: string;
   reservoir: ReservoirLevel;
+}
+interface CyberIncidentMarker extends BaseMarker {
+  _kind: 'cyberIncident';
+  id: string;
+  incident: CyberIncident;
 }
 interface UkmtoMarker extends BaseMarker {
   _kind: 'ukmtoIncident';
@@ -499,6 +525,8 @@ interface GlobePath {
   status: string;
   country?: string;
   windKt?: number;
+  /** Pipeline route graded low accuracy by its source; drawn fainter. */
+  approximate?: boolean;
   /** Event time in ms, for the time range filter. Unset paths always show. */
   _time?: number | null;
 }
@@ -525,6 +553,7 @@ type GlobeMarker =
   | OrbitalTargetMarker
   | UkmtoMarker
   | ReservoirMarker
+  | CyberIncidentMarker
   | ConflictMarker | HotspotMarker | FlightMarker | VesselMarker | ClusterMarker
   | WeatherMarker | NaturalMarker | IranMarker | OutageMarker | TrafficAnomalyMarker | DdosHitMarker
   | CyberMarker | FireMarker | ProtestMarker
@@ -590,6 +619,13 @@ export class GlobeMap {
 
   private initialized = false;
   private destroyed = false;
+  /** Route set the pipeline entries of globePaths were built from (null: drawn lines only). */
+  private globePathsRouteSet: PipelineRouteSet | null = null;
+  private unsubscribePipelineRoutes: (() => void) | null = null;
+  // A route file arriving (oil and gas load separately) rebuilds only the pipeline paths.
+  private readonly onPipelineRoutesLoaded = (): void => {
+    if (!this.destroyed && this.refreshPipelinePaths()) this.flushPaths();
+  };
   private webglLost = false;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private flushMaxTimer: ReturnType<typeof setTimeout> | null = null;
@@ -613,7 +649,10 @@ export class GlobeMap {
   // Bumped by every reservoir reveal, marker click and drag start, so a delayed reveal from a
   // panel row cannot replace a popup the user opened after it.
   private reservoirRevealSeq = 0;
-  private weatherMarkers: WeatherMarker[] = [];
+  private weatherAlerts: Array<{ alert: WeatherAlert; _time: number | null; _key: string }> = [];
+  // Keyed by the content of a point's alerts. The globe tracks markers by identity, so a refresh
+  // with unchanged alerts must hand back the same object or it rebuilds the element under a pending click.
+  private weatherMarkersByContent = new Map<string, WeatherMarker>();
   private naturalMarkers: NaturalMarker[] = [];
   private iranMarkers: IranMarker[] = [];
   private outageMarkers: OutageMarker[] = [];
@@ -649,6 +688,7 @@ export class GlobeMap {
   private aisMarkers: AisDisruptionMarker[] = [];
   private ukmtoMarkers: UkmtoMarker[] = [];
   private reservoirMarkers: ReservoirMarker[] = [];
+  private cyberIncidentMarkers: CyberIncidentMarker[] = [];
   private satelliteMarkers: SatelliteMarker[] = [];
   private satelliteTrailPaths: GlobePath[] = [];
   private stormTrackPaths: GlobePath[] = [];
@@ -667,6 +707,7 @@ export class GlobeMap {
   private webcamMarkers: (WebcamMarkerData | WebcamClusterData)[] = [];
   /** Layers the marker budget is currently withholding markers from (#5368). */
   private markerTruncation: Record<string, GlobeLayerTruncation> = {};
+  private layerFeedCaps: Record<string, LayerFeedCap> = {};
   private markerBudgetProfile: 'mobile' | 'desktop' = 'desktop';
   private webcamMarkerMode: string = (() => {
     try {
@@ -736,6 +777,7 @@ export class GlobeMap {
   private viewportSettleDeadline = 0;
   private viewportAutoRotateBeforeMove: boolean | null = null;
   private viewportMovementGeneration = 0;
+  private zoomCap: number | null = null;
   private onMapContextMenuCb?: (payload: { lat: number; lon: number; screenX: number; screenY: number }) => void;
   private removeLongPress: (() => void) | null = null;
   private readonly handleContextMenu = (e: MouseEvent): void => {
@@ -1025,8 +1067,8 @@ export class GlobeMap {
           if (this.cableDegradedIds.has(d.id)) return '#ff8800';
           return 'rgba(0,200,255,0.65)';
         }
-        if (d.pathType === 'oil')   return 'rgba(255,140,0,0.6)';
-        if (d.pathType === 'gas')   return 'rgba(80,220,120,0.6)';
+        if (d.pathType === 'oil')   return d.approximate ? 'rgba(255,140,0,0.33)' : 'rgba(255,140,0,0.6)';
+        if (d.pathType === 'gas')   return d.approximate ? 'rgba(80,220,120,0.33)' : 'rgba(80,220,120,0.6)';
         if (d.pathType === 'stormTrack') return 'rgba(255,100,100,0.8)';
         if (d.pathType === 'orbitalTrack') return orbitalColor('--text-dim', 0.9);
         if (d.pathType === 'orbitalEdge') return orbitalColor('--green', 1);
@@ -1128,25 +1170,25 @@ export class GlobeMap {
         return 0.005;
       })
       .polygonLabel((d: GlobePolygon) => {
-        if (d._kind === 'cii') return `<b>${escapeHtml(d.name)}</b><br/>Country instability: ${Number.isFinite(Number(d.score)) ? Number(d.score) : '—'}/100 (${escapeHtml(d.level ?? '')})`;
+        if (d._kind === 'cii') return `<b>${escapeHtml(d.name)}</b><br/>${t('components.deckgl.layers.ciiChoropleth')}: ${Number.isFinite(Number(d.score)) ? Number(d.score).toLocaleString(getLocale()) : '—'}/${(100).toLocaleString(getLocale())} (${escapeHtml(severityLabel(d.level, { upper: false }))})`;
         if (d._kind === 'conflict') {
           let label = `<b>${escapeHtml(d.name)}</b>`;
-          if (d.parties?.length) label += `<br/>Parties: ${d.parties.map(p => escapeHtml(p)).join(', ')}`;
-          if (d.casualties) label += `<br/>Casualties: ${escapeHtml(d.casualties)}`;
+          if (d.parties?.length) label += `<br/>${t('components.deckgl.tooltip.parties')}: ${d.parties.map(p => escapeHtml(p)).join(', ')}`;
+          if (d.casualties) label += `<br/>${t('components.deckgl.tooltip.casualties')}: ${escapeHtml(d.casualties)}`;
           return label;
         }
         if (d._kind === 'imageryFootprint') {
           let label = `<span style="color:#00b4ff;font-weight:bold;">&#128752; ${escapeHtml(d.satellite ?? '')}</span>`;
-          if (d.datetime) label += `<br><span style="opacity:.7;">${escapeHtml(d.datetime)}</span>`;
+          if (d.datetime) label += `<br><span style="opacity:.7;">${escapeHtml(formatSceneTime(d.datetime))}</span>`;
           if (d.resolutionM != null || d.mode) {
             const parts: string[] = [];
             if (d.resolutionM != null) parts.push(`${Number.isFinite(Number(d.resolutionM)) ? Number(d.resolutionM) : '—'}m`);
             if (d.mode) parts.push(escapeHtml(d.mode));
-            label += `<br><span style="opacity:.5;">Res: ${parts.join(' \u00B7 ')}</span>`;
+            label += `<br><span style="opacity:.5;">${t('components.deckgl.tooltip.resolution')}: ${parts.join(' \u00B7 ')}</span>`;
           }
           if (isAllowedPreviewUrl(d.previewUrl)) {
             const safeHref = escapeHtml(new URL(d.previewUrl!).href);
-            label += `<br><img src="${safeHref}" referrerpolicy="no-referrer" style="max-width:180px;max-height:120px;margin-top:4px;border-radius:4px;" class="imagery-preview" alt="">`;
+            label += `<br><img src="${safeHref}" referrerpolicy="no-referrer" loading="lazy" decoding="async" style="max-width:180px;max-height:120px;margin-top:4px;border-radius:4px;" class="imagery-preview" alt="">`;
           }
           return label;
         }
@@ -1274,7 +1316,7 @@ export class GlobeMap {
         `<div style="font-size:${sz}px;color:${c};text-shadow:${glow};line-height:1;${d.usniSource ? 'opacity:0.8;' : ''}">${icon}</div>` +
         `</div>`
       ), "legacy direct innerHTML migration"));
-      el.title = `${d.name}${d.hullNumber ? ` (${d.hullNumber})` : ''} \u00b7 ${d.typeLabel} \u00b7 ${d.usniSource ? 'EST. POSITION' : 'AIS LIVE'}`;
+      el.title = `${d.name}${d.hullNumber ? ` (${d.hullNumber})` : ''} \u00b7 ${d.typeLabel} \u00b7 ${d.usniSource ? t('popups.militaryVessel.estPosition') : t('popups.militaryVessel.aisLive')}`;
     } else if (d._kind === 'cluster') {
       const cc = GlobeMap.CLUSTER_ACTIVITY_COLORS[d.activityType ?? 'unknown'] ?? '#6688aa';
       const sz = Math.max(14, Math.min(26, 12 + d.vesselCount * 2));
@@ -1284,14 +1326,15 @@ export class GlobeMap {
         `<span style="position:relative;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:${cc};font-weight:bold;line-height:1;">${d.vesselCount}</span>` +
         `</div>`
       ), "legacy direct innerHTML migration"));
-      el.title = `${d.name} \u00b7 ${d.vesselCount} vessel${d.vesselCount !== 1 ? 's' : ''}`;
+      el.title = `${d.name} \u00b7 ${d.vesselCount} ${t('components.deckgl.tooltip.vessels')}`;
     } else if (d._kind === 'weather') {
       const severityColors: Record<string, string> = {
         Extreme: '#ff0044', Severe: '#ff6600', Moderate: '#ffaa00', Minor: '#88aaff',
       };
-      const c = severityColors[d.severity] ?? '#88aaff';
+      const lead = d.alerts[0]!;
+      const c = severityColors[lead.severity] ?? '#88aaff';
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:${c};text-shadow:0 0 4px ${c}88;font-weight:bold;">⚡</div>`), "legacy direct innerHTML migration"));
-      el.title = d.headline;
+      el.title = lead.headline || lead.event;
     } else if (d._kind === 'radiation') {
       const c = d.severity === 'spike' ? '#ff3030' : '#ffaa00';
       const ring = d.severity === 'spike'
@@ -1323,13 +1366,16 @@ export class GlobeMap {
     } else if (d._kind === 'outage') {
       const sc = d.severity === 'total' ? '#ff2020' : d.severity === 'major' ? '#ff8800' : '#ffcc00';
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));color:${sc};text-shadow:0 0 4px ${sc}88;">📡</div>`), "legacy direct innerHTML migration"));
-      el.title = `${d.country}: ${d.title}`;
+      el.title = `${countryLabel(d.country)}: ${d.title}`;
     } else if (d._kind === 'trafficAnomaly') {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:#ffa000;text-shadow:0 0 4px #ffa00088;font-weight:bold;">⚡</div>`), "legacy direct innerHTML migration"));
-      el.title = `${d.type || 'Traffic Anomaly'}: ${d.locationName}`;
+      el.title = `${d.type || t('components.deckgl.tooltip.trafficAnomaly')}: ${d.locationName}`;
     } else if (d._kind === 'ddosHit') {
-      setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:#b400ff;text-shadow:0 0 4px #b400ff88;font-weight:bold;">⚔</div>`), "legacy direct innerHTML migration"));
-      el.title = `DDoS: ${d.countryName} (${d.percentage.toFixed(1)}%)`;
+      const color = ddosMarkerHex(d);
+      setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:${color};text-shadow:0 0 4px ${color}88;font-weight:bold;">⚔</div>`), "legacy direct innerHTML migration"));
+      const parts = ddosLayerShares(d).map(share => `${share.label} ${share.percentage.toLocaleString(getLocale(), { maximumFractionDigits: 1 })}%`);
+      const detail = parts.length > 0 ? parts.join(' · ') : `${d.percentage.toLocaleString(getLocale(), { maximumFractionDigits: 1 })}%`;
+      el.title = `${t('components.deckgl.tooltip.ddosTarget', { country: countryLabel(d.countryName) })} (${detail})`;
     } else if (d._kind === 'cyber') {
       const sc = d.severity === 'critical' ? '#ff0044' : d.severity === 'high' ? '#ff4400' : d.severity === 'medium' ? '#ffaa00' : '#44aaff';
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:${sc};text-shadow:0 0 4px ${sc}88;font-weight:bold;">🛡</div>`), "legacy direct innerHTML migration"));
@@ -1337,19 +1383,9 @@ export class GlobeMap {
     } else if (d._kind === 'fire') {
       const intensity = d.brightness > 400 ? '#ff2020' : d.brightness > 330 ? '#ff6600' : '#ffaa00';
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:${intensity};text-shadow:0 0 4px ${intensity}88;">🔥</div>`), "legacy direct innerHTML migration"));
-      el.title = `Fire — ${d.region}`;
+      el.title = `${t('components.deckgl.tooltip.fire')} — ${d.region}`;
       // A satellite detection opens the fire popup, so it is a button the keyboard can reach too.
-      if (fireDetectionPopupData(d.detection)) {
-        el.setAttribute('role', 'button');
-        el.tabIndex = 0;
-        el.setAttribute('aria-label', el.title);
-        el.addEventListener('keydown', (event) => {
-          if (event.key !== 'Enter' && event.key !== ' ') return;
-          event.preventDefault();
-          event.stopPropagation();
-          this.handleMarkerClick(d, el);
-        });
-      }
+      if (fireDetectionPopupData(d.detection)) this.makeMarkerKeyboardButton(el, d);
     } else if (d._kind === 'protest') {
       const typeColors: Record<string, string> = {
         riot: '#ff3030', protest: '#ffaa00', strike: '#44aaff',
@@ -1364,13 +1400,13 @@ export class GlobeMap {
         <div style="position:relative;width:${size}px;height:${size}px;">
           <div style="position:absolute;inset:0;border-radius:50%;background:rgba(255,100,0,0.85);border:1.5px solid rgba(255,160,80,0.9);box-shadow:0 0 5px 2px rgba(255,100,0,0.5);"></div>
         </div>`), "legacy direct innerHTML migration"));
-      el.title = `${d.sideA} vs ${d.sideB}`;
+      el.title = t('components.deckgl.tooltip.versus', { a: d.sideA, b: d.sideB });
     } else if (d._kind === 'crossBorder') {
       el.style.translate = `${d.offset[0]}px ${d.offset[1]}px`;
       el.appendChild(createCrossBorderMarker(d.point));
     } else if (d._kind === 'displacement') {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:#88bbff;text-shadow:0 0 4px #88bbff88;">👥</div>`), "legacy direct innerHTML migration"));
-      el.title = `${d.origin} → ${d.asylum}`;
+      el.title = `${countryLabel(d.origin)} → ${countryLabel(d.asylum)}`;
     } else if (d._kind === 'climate') {
       const typeColors: Record<string, string> = { warm: '#ff4400', cold: '#44aaff', wet: '#00ccff', dry: '#ff8800', mixed: '#88ff88' };
       const c = typeColors[d.type] ?? '#88ff88';
@@ -1379,7 +1415,7 @@ export class GlobeMap {
     } else if (d._kind === 'gpsjam') {
       const c = d.level === 'high' ? '#ff2020' : '#ff8800';
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:${c};text-shadow:0 0 4px ${c}88;">📡</div>`), "legacy direct innerHTML migration"));
-      el.title = `GPS Jamming (${d.level})`;
+      el.title = `${t('components.deckgl.tooltip.gpsJamming')} (${severityLabel(d.level, { upper: false })})`;
     } else if (d._kind === 'tech') {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:#44aaff;text-shadow:0 0 4px #44aaff88;">💻</div>`), "legacy direct innerHTML migration"));
       el.title = d.title;
@@ -1414,13 +1450,13 @@ export class GlobeMap {
           border-bottom:9px solid ${c};
           filter:drop-shadow(0 0 3px ${c}88);
         "></div>`), "legacy direct innerHTML migration"));
-      el.title = `${d.name}${d.country ? ' · ' + d.country : ''}`;
+      el.title = `${d.name}${d.country ? ' · ' + countryLabel(d.country) : ''}`;
     } else if (d._kind === 'nuclearSite') {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:#ffd700;text-shadow:0 0 4px #ffd70088;">☢</div>`), "legacy direct innerHTML migration"));
       el.title = `${d.name} (${d.type})`;
     } else if (d._kind === 'irradiator') {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:#ff8800;text-shadow:0 0 3px #ff880088;">⚠</div>`), "legacy direct innerHTML migration"));
-      el.title = `${d.city}, ${d.country}`;
+      el.title = `${d.city}, ${countryLabel(d.country)}`;
     } else if (d._kind === 'spaceport') {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:#88ddff;text-shadow:0 0 4px #88ddff88;">🚀</div>`), "legacy direct innerHTML migration"));
       el.title = `${d.name} (${d.operator})`;
@@ -1432,10 +1468,12 @@ export class GlobeMap {
     } else if (d._kind === 'economic') {
       const ec = d.type === 'exchange' ? '#ffd700' : d.type === 'central-bank' ? '#4488ff' : '#44cc88';
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:${ec};text-shadow:0 0 4px ${ec}88;">💰</div>`), "legacy direct innerHTML migration"));
-      el.title = `${d.name} · ${d.country}`;
+      el.title = `${d.name} · ${countryLabel(d.country)}`;
     } else if (d._kind === 'datacenter') {
-      setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:#88aaff;text-shadow:0 0 3px #88aaff88;">🖥</div>`), "legacy direct innerHTML migration"));
+      const fill = d.planned ? 'rgba(136,68,255,0.15)' : 'rgba(136,68,255,0.45)';
+      setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="width:${d.sizePx}px;height:${d.sizePx}px;flex-shrink:0;box-sizing:border-box;border-radius:50%;background:${fill};border:1.5px ${d.planned ? 'dashed' : 'solid'} #8844ff;"></div>`), "legacy direct innerHTML migration"));
       el.title = `${d.name} (${d.owner})`;
+      if (d._offset) el.style.translate = `${d._offset[0]}px ${d._offset[1]}px`;
     } else if (d._kind === 'waterway') {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:#44aadd;text-shadow:0 0 3px #44aadd88;">⚓</div>`), "legacy direct innerHTML migration"));
       el.title = d.name;
@@ -1483,6 +1521,18 @@ export class GlobeMap {
       el.appendChild(hit);
       el.title = `${d.reservoir.name} · ${reservoirStatusLabel(d.reservoir, t)}`;
       el.setAttribute('aria-label', el.title);
+    } else if (d._kind === 'cyberIncident') {
+      const named = d.incident.victim !== null;
+      const color = cyberIncidentCssColor(d.incident.kind);
+      const hit = document.createElement('div');
+      hit.style.cssText = 'width:20px;height:20px;display:flex;align-items:center;justify-content:center';
+      const diamond = document.createElement('div');
+      diamond.className = named ? 'cyber-incident-globe-marker' : 'cyber-incident-globe-marker country-level';
+      diamond.style.setProperty('--cyber-incident-kind', color);
+      hit.appendChild(diamond);
+      el.appendChild(hit);
+      el.title = `${cyberIncidentTitle(d.incident, getCurrentLanguageTag(), t)} · ${cyberIncidentKindLabel(d.incident.kind, t)}`;
+      this.makeMarkerKeyboardButton(el, d);
     } else if (d._kind === 'ukmtoIncident') {
       el.textContent = '⚓';
       el.title = ukmtoIncidentLabel(d.incident);
@@ -1502,7 +1552,7 @@ export class GlobeMap {
       el.style.pointerEvents = 'none';
     } else if (d._kind === 'imageryScene') {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:#00b4ff;text-shadow:0 0 4px #00b4ff88;">&#128752;</div>`), "legacy direct innerHTML migration"));
-      el.title = `${d.satellite} ${d.datetime}`;
+      el.title = `${d.satellite} ${formatSceneTime(d.datetime)}`;
     } else if (d._kind === 'webcam') {
       const style = getCategoryStyle(d.category);
       const emoji = this.webcamMarkerMode === 'emoji' ? style.emoji : '\u{1F4F7}';
@@ -1510,7 +1560,7 @@ export class GlobeMap {
       el.title = d.title;
     } else if (d._kind === 'webcam-cluster') {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<span style="background:#00d4ff33;border:1px solid #00d4ff88;border-radius:12px;padding:2px 7px;font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:bold;color:#00d4ff;">${d.count}</span>`), "legacy direct innerHTML migration"));
-      el.title = `${d.count} webcams`;
+      el.title = countPhrase('components.deckgl.tooltip.webcamsCount', d.count);
     } else if (d._kind === 'orbitalTarget') {
       el.style.pointerEvents = 'none';
       el.replaceChildren(GlobeMap.orbitalReticle(d.lines));
@@ -1577,6 +1627,18 @@ export class GlobeMap {
     return el;
   }
 
+  private makeMarkerKeyboardButton(el: HTMLElement, d: GlobeMarker): void {
+    el.setAttribute('role', 'button');
+    el.tabIndex = 0;
+    el.setAttribute('aria-label', el.title);
+    el.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.handleMarkerClick(d, el);
+    });
+  }
+
   private handleMarkerClick(d: GlobeMarker, anchor: HTMLElement): void {
     this.reservoirRevealSeq++;
     if (d._kind === 'datacenter' && this.popup) {
@@ -1598,6 +1660,14 @@ export class GlobeMap {
         x: rect.left - containerRect.left + rect.width / 2, y: rect.top - containerRect.top });
       return;
     }
+    if (d._kind === 'cyberIncident' && this.popup) {
+      const rect = anchor.getBoundingClientRect();
+      const containerRect = this.container.getBoundingClientRect();
+      this.hideTooltip();
+      this.popup.show({ type: 'cyberIncident', data: d.incident,
+        x: rect.left - containerRect.left + rect.width / 2, y: rect.top - containerRect.top });
+      return;
+    }
     if (d._kind === 'fire' && this.popup) {
       const detection = fireDetectionPopupData(d.detection);
       if (detection) {
@@ -1608,6 +1678,14 @@ export class GlobeMap {
           x: rect.left - containerRect.left + rect.width / 2, y: rect.top - containerRect.top });
         return;
       }
+    }
+    if (d._kind === 'weather' && this.popup) {
+      const rect = anchor.getBoundingClientRect();
+      const containerRect = this.container.getBoundingClientRect();
+      this.hideTooltip();
+      this.popup.show({ ...weatherPopupContent(d.alerts),
+        x: rect.left - containerRect.left + rect.width / 2, y: rect.top - containerRect.top });
+      return;
     }
     if (d._kind === 'crossBorder' && this.popup) {
       const rect = anchor.getBoundingClientRect();
@@ -1718,8 +1796,24 @@ export class GlobeMap {
       });
       return;
     }
+    if (d._kind === 'newsLocation') {
+      if (this.popup) {
+        const rect = anchor.getBoundingClientRect();
+        const containerRect = this.container.getBoundingClientRect();
+        this.hideTooltip();
+        this.popup.show({
+          type: 'news',
+          data: d.news,
+          x: rect.left - containerRect.left + rect.width / 2,
+          y: rect.top - containerRect.top,
+        });
+      } else {
+        this.showMarkerTooltip(d, anchor);
+      }
+      this.onNewsClick?.(d.news);
+      return;
+    }
     this.showMarkerTooltip(d, anchor);
-    if (d._kind === 'newsLocation') this.onNewsClick?.(d);
   }
 
   private showMarkerTooltip(d: GlobeMarker, anchor: HTMLElement): void {
@@ -1740,39 +1834,42 @@ export class GlobeMap {
       'line-height:1.5',
     ].join(';');
 
-    const closeBtn = `<button style="position:absolute;top:4px;right:4px;background:none;border:none;color:#888;cursor:pointer;font-size:calc(14px * var(--wm-panel-effective-scale, 1));line-height:1;padding:2px 4px;" aria-label="Close">\u00D7</button>`;
+    const closeBtn = `<button style="position:absolute;top:4px;right:4px;background:none;border:none;color:#888;cursor:pointer;font-size:calc(14px * var(--wm-panel-effective-scale, 1));line-height:1;padding:2px 4px;" aria-label="${t('common.close')}">\u00D7</button>`;
 
     const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const country = (name: string | undefined): string => esc(countryLabel(name));
+    const fixed = (value: number, digits: number): string =>
+      value.toLocaleString(getLocale(), { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
 
     let html = '';
     if (d._kind === 'conflict') {
       html = `<span style="color:#ff5050;font-weight:bold;">⚔ ${esc(d.location)}</span>` +
              (d.eventType ? `<br><span style="opacity:.7;">${esc(d.eventType)}</span>` : '') +
-             (d.fatalities ? `<br><span style="opacity:.5;">Casualties: ${d.fatalities}</span>` : '');
+             (d.fatalities ? `<br><span style="opacity:.5;">${t('components.deckgl.tooltip.casualties')}: ${d.fatalities.toLocaleString(getLocale())}</span>` : '');
     } else if (d._kind === 'hotspot') {
       const sc = ['', '#88ff44', '#ffdd00', '#ffaa00', '#ff6600', '#ff2020'][d.escalationScore] ?? '#ffaa00';
       html = `<span style="color:${sc};font-weight:bold;">🎯 ${esc(d.name)}</span>` +
-             `<br><span style="opacity:.7;">Escalation: ${d.escalationScore}/5</span>`;
+             `<br><span style="opacity:.7;">${t('components.deckgl.tooltip.escalation', { score: d.escalationScore })}</span>`;
     } else if (d._kind === 'flight') {
       const compass = headingToCompass(d.heading);
       html = `<span style="font-weight:bold;">✈ ${esc(d.callsign)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.type)}</span>` +
-             `<br><span style="opacity:.5;">Heading: ${compass} (${Math.round(d.heading ?? 0)}°)</span>`;
+             `<br><span style="opacity:.7;">${esc(lookupLabel('popups.militaryFlight.types', d.type) ?? d.type)}</span>` +
+             `<br><span style="opacity:.5;">${t('popups.aircraft.heading')}: ${compass} (${Math.round(d.heading ?? 0)}°)</span>`;
     } else if (d._kind === 'vessel') {
       const deployStatus = d.usniDeploymentStatus && d.usniDeploymentStatus !== 'unknown'
-        ? ` <span style="opacity:.6;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">[${esc(d.usniDeploymentStatus.toUpperCase().replace('-', ' '))}]</span>`
+        ? ` <span style="opacity:.6;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">[${esc(statusLabel(d.usniDeploymentStatus.replace('-', ' ')))}]</span>`
         : '';
       const darkWarning = d.isDark
-        ? `<br><span style="color:#ff4444;font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:bold;">⚠ AIS DARK</span>`
+        ? `<br><span style="color:#ff4444;font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:bold;">⚠ ${t('popups.militaryVessel.aisDark')}</span>`
         : '';
       const operatorLine = d.operatorCountry || d.operator
-        ? `<br><span style="opacity:.6;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${esc(d.operatorCountry || d.operator || '')}</span>`
+        ? `<br><span style="opacity:.6;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${d.operatorCountry ? country(d.operatorCountry) : esc(d.operator || '')}</span>`
         : '';
       const hullLine = d.hullNumber
         ? ` <span style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">(${esc(d.hullNumber)})</span>`
         : '';
       const articleDate = d.usniArticleDate
-        ? ` · ${new Date(d.usniArticleDate).toLocaleDateString()}`
+        ? ` · ${new Date(d.usniArticleDate).toLocaleDateString(getLocale())}`
         : '';
       const inPort = d.usniDeploymentStatus === 'in-port';
       const portLine = inPort && d.usniHomePort
@@ -1787,26 +1884,22 @@ export class GlobeMap {
         + (d.usniRegion ? `<br><span style="opacity:.6;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${esc(d.usniRegion)}</span>` : '')
         + (d.usniActivityDescription ? `<br><span style="opacity:.6;font-size:calc(10px * var(--wm-panel-effective-scale, 1));white-space:normal;display:block;max-width:200px;">${esc(d.usniActivityDescription.slice(0, 120))}</span>` : '')
         + (d.usniSource
-          ? `<br><span style="color:#ffaa44;font-size:calc(9px * var(--wm-panel-effective-scale, 1));">⚠ EST. POSITION — ${inPort ? 'In-port' : 'Approx.'} via USNI${articleDate}</span>`
-          : `<br><span style="color:#44ff88;font-size:calc(9px * var(--wm-panel-effective-scale, 1));">● AIS LIVE</span>`);
+          ? `<br><span style="color:#ffaa44;font-size:calc(9px * var(--wm-panel-effective-scale, 1));">⚠ ${t('popups.militaryVessel.estPosition')} — ${inPort ? t('components.deckgl.tooltip.usniInPort') : t('components.deckgl.tooltip.usniApprox')}${articleDate}</span>`
+          : `<br><span style="color:#44ff88;font-size:calc(9px * var(--wm-panel-effective-scale, 1));">● ${t('popups.militaryVessel.aisLive')}</span>`);
     } else if (d._kind === 'cluster') {
       const cc = GlobeMap.CLUSTER_ACTIVITY_COLORS[d.activityType ?? 'unknown'] ?? '#6688aa';
       const actLabel = d.activityType && d.activityType !== 'unknown'
-        ? d.activityType.charAt(0).toUpperCase() + d.activityType.slice(1) : '';
+        ? lookupLabel('popups.militaryCluster.vesselActivity', d.activityType) ?? d.activityType.charAt(0).toUpperCase() + d.activityType.slice(1) : '';
       html = `<span style="color:${cc};font-weight:bold;">⚓ ${esc(d.name)}</span>`
-        + `<br><span style="opacity:.7;">${d.vesselCount} vessel${d.vesselCount !== 1 ? 's' : ''}</span>`
-        + (actLabel ? `<br><span style="opacity:.6;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">Activity: ${esc(actLabel)}</span>` : '')
+        + `<br><span style="opacity:.7;">${d.vesselCount} ${t('components.deckgl.tooltip.vessels')}</span>`
+        + (actLabel ? `<br><span style="opacity:.6;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${t('components.deckgl.tooltip.activity')}: ${esc(actLabel)}</span>` : '')
         + (d.region ? `<br><span style="opacity:.6;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${esc(d.region)}</span>` : '');
-    } else if (d._kind === 'weather') {
-      const wc = d.severity === 'Extreme' ? '#ff0044' : d.severity === 'Severe' ? '#ff6600' : '#88aaff';
-      html = `<span style="color:${wc};font-weight:bold;">⚡ ${esc(d.severity)}</span>` +
-             `<br><span style="opacity:.7;white-space:normal;display:block;">${esc(d.headline.slice(0, 90))}</span>`;
     } else if (d._kind === 'radiation') {
       const rc = d.severity === 'spike' ? '#ff3030' : '#ffaa00';
-      html = `<span style="color:${rc};font-weight:bold;">☢ ${esc(d.severity.toUpperCase())}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.location)}, ${esc(d.country)}</span>` +
-             `<br><span style="opacity:.5;">${d.value.toFixed(1)} ${esc(d.unit)} · ${d.delta >= 0 ? '+' : ''}${d.delta.toFixed(1)} vs baseline</span>` +
-             `<br><span style="opacity:.55;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${esc(d.confidence.toUpperCase())}${d.corroborated ? ' · CONFIRMED' : ''}${d.conflictingSources ? ' · CONFLICT' : ''}</span>`;
+      html = `<span style="color:${rc};font-weight:bold;">☢ ${esc(severityLabel(d.severity))}</span>` +
+             `<br><span style="opacity:.7;">${esc(d.location)}, ${country(d.country)}</span>` +
+             `<br><span style="opacity:.5;">${fixed(d.value, 1)} ${esc(d.unit)} · ${esc(t('components.deckgl.tooltip.vsBaseline', { delta: `${d.delta >= 0 ? '+' : ''}${fixed(d.delta, 1)}` }))}</span>` +
+             `<br><span style="opacity:.55;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${esc(severityLabel(d.confidence))}${d.corroborated ? ` · ${esc(t('popups.mapPopup.radiation.confirmed'))}` : ''}${d.conflictingSources ? ` · ${esc(t('popups.mapPopup.radiation.conflictingSources'))}` : ''}</span>`;
     } else if (d._kind === 'natural') {
       html = `<span style="font-weight:bold;">${esc(d.title.slice(0, 60))}</span>` +
              `<br><span style="opacity:.7;">${esc(d.category)}</span>`;
@@ -1816,86 +1909,92 @@ export class GlobeMap {
              `<br><span style="opacity:.7;">${esc(d.category)}${d.location ? ' · ' + esc(d.location) : ''}</span>`;
     } else if (d._kind === 'outage') {
       const sc = d.severity === 'total' ? '#ff2020' : d.severity === 'major' ? '#ff8800' : '#ffcc00';
-      html = `<span style="color:${sc};font-weight:bold;">📡 ${d.severity.toUpperCase()} Outage</span>` +
-             `<br><span style="opacity:.7;">${esc(d.country)}</span>` +
+      html = `<span style="color:${sc};font-weight:bold;">📡 ${esc(lookupLabel('popups.outage.levels', d.severity) ?? d.severity.toUpperCase())}</span>` +
+             `<br><span style="opacity:.7;">${country(d.country)}</span>` +
              `<br><span style="opacity:.7;white-space:normal;display:block;">${esc(d.title.slice(0, 70))}</span>`;
     } else if (d._kind === 'trafficAnomaly') {
-      html = `<span style="color:#ffa000;font-weight:bold;">⚡ ${esc(d.type || 'Traffic Anomaly')}</span>` +
+      html = `<span style="color:#ffa000;font-weight:bold;">⚡ ${esc(d.type || t('components.deckgl.tooltip.trafficAnomaly'))}</span>` +
              `<br><span style="opacity:.7;">${esc(d.locationName)}</span>`;
     } else if (d._kind === 'ddosHit') {
-      html = `<span style="color:#b400ff;font-weight:bold;">⚔ DDoS Target: ${esc(d.countryName)}</span>` +
-             `<br><span style="opacity:.7;">${d.percentage.toFixed(1)}% of attack traffic</span>`;
+      const color = ddosMarkerHex(d);
+      const lines = ddosLayerShares(d).map(share =>
+        `${share.label}: ${t('components.deckgl.tooltip.attackTrafficShare', { share: `${fixed(share.percentage, 1)}%` })}`);
+      if (lines.length === 0) {
+        lines.push(t('components.deckgl.tooltip.attackTrafficShare', { share: `${fixed(d.percentage, 1)}%` }));
+      }
+      html = `<span style="color:${color};font-weight:bold;">⚔ ${esc(t('components.deckgl.tooltip.ddosTarget', { country: countryLabel(d.countryName) }))}</span>` +
+             lines.map(line => `<br><span style="opacity:.7;">${esc(line)}</span>`).join('');
     } else if (d._kind === 'cyber') {
       const sc = d.severity === 'critical' ? '#ff0044' : d.severity === 'high' ? '#ff4400' : '#ffaa00';
-      html = `<span style="color:${sc};font-weight:bold;">🛡 ${d.severity.toUpperCase()}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.type)}</span>` +
+      html = `<span style="color:${sc};font-weight:bold;">🛡 ${esc(severityLabel(d.severity))}</span>` +
+             `<br><span style="opacity:.7;">${esc(statusLabel(d.type, { upper: false }))}</span>` +
              `<br><span style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${esc(d.indicator.slice(0, 40))}</span>`;
     } else if (d._kind === 'fire') {
-      html = `<span style="color:#ff6600;font-weight:bold;">🔥 Wildfire</span>` +
+      html = `<span style="color:#ff6600;font-weight:bold;">🔥 ${t('components.deckgl.tooltip.wildfire')}</span>` +
              `<br><span style="opacity:.7;">${esc(d.region)}</span>` +
-             `<br><span style="opacity:.5;">Brightness: ${d.brightness.toFixed(0)} K</span>`;
+             `<br><span style="opacity:.5;">${t('components.deckgl.tooltip.brightness')}: ${fixed(d.brightness, 0)} K</span>`;
     } else if (d._kind === 'protest') {
       const typeColors: Record<string, string> = { riot: '#ff3030', strike: '#44aaff', protest: '#ffaa00' };
       const c = typeColors[d.eventType] ?? '#ffaa00';
-      html = `<span style="color:${c};font-weight:bold;">📢 ${esc(d.eventType)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.country)}</span>` +
+      html = `<span style="color:${c};font-weight:bold;">📢 ${esc(statusLabel(d.eventType))}</span>` +
+             `<br><span style="opacity:.7;">${country(d.country)}</span>` +
              `<br><span style="opacity:.7;white-space:normal;display:block;">${esc(d.title.slice(0, 70))}</span>` +
              renderPopupSourceLinks(d.sourceUrls, { limit: 1 });
     } else if (d._kind === 'ucdp') {
-      html = `<span style="color:#ff6400;font-weight:bold;">⚔ ${esc(d.country)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.sideA)} vs ${esc(d.sideB)}</span>` +
-             (d.deaths ? `<br><span style="opacity:.5;">Deaths: ${d.deaths}</span>` : '');
+      html = `<span style="color:#ff6400;font-weight:bold;">⚔ ${country(d.country)}</span>` +
+             `<br><span style="opacity:.7;">${esc(t('components.deckgl.tooltip.versus', { a: d.sideA, b: d.sideB }))}</span>` +
+             (d.deaths ? `<br><span style="opacity:.5;">${t('popups.displacement.kinds.death')}: ${d.deaths.toLocaleString(getLocale())}</span>` : '');
     } else if (d._kind === 'displacement') {
-      html = `<span style="color:#88bbff;font-weight:bold;">👥 Displacement</span>` +
-             `<br><span style="opacity:.7;">${esc(d.origin)} → ${esc(d.asylum)}</span>` +
-             `<br><span style="opacity:.5;">Refugees: ${d.refugees.toLocaleString()}</span>`;
+      html = `<span style="color:#88bbff;font-weight:bold;">👥 ${t('components.deckgl.tooltip.displacement')}</span>` +
+             `<br><span style="opacity:.7;">${country(d.origin)} → ${country(d.asylum)}</span>` +
+             `<br><span style="opacity:.5;">${t('components.deckgl.tooltip.refugees')}: ${d.refugees.toLocaleString(getLocale())}</span>`;
     } else if (d._kind === 'crossBorder') {
       html = renderCrossBorderDetails(d.point);
     } else if (d._kind === 'climate') {
       const tc = d.type === 'warm' ? '#ff4400' : d.type === 'cold' ? '#44aaff' : '#88ff88';
-      html = `<span style="color:${tc};font-weight:bold;">🌡 ${esc(d.type.toUpperCase())}</span>` +
+      html = `<span style="color:${tc};font-weight:bold;">🌡 ${esc((lookupLabel('components.deckgl.tooltip.climateTypes', d.type) ?? d.type).toLocaleUpperCase(getCurrentLanguageTag()))}</span>` +
              `<br><span style="opacity:.7;">${esc(d.zone)}</span>` +
-             `<br><span style="opacity:.5;">ΔT: ${d.tempDelta > 0 ? '+' : ''}${d.tempDelta.toFixed(1)}°C · ${esc(d.severity)}</span>`;
+             `<br><span style="opacity:.5;">ΔT: ${d.tempDelta > 0 ? '+' : ''}${fixed(d.tempDelta, 1)}°C · ${esc(severityLabel(d.severity, { upper: false }))}</span>`;
     } else if (d._kind === 'gpsjam') {
       const gc = d.level === 'high' ? '#ff2020' : '#ff8800';
-      html = `<span style="color:${gc};font-weight:bold;">📡 GPS Jamming</span>` +
-             `<br><span style="opacity:.7;">Level: ${esc(d.level)}</span>` +
-             `<br><span style="opacity:.5;">Aircraft affected: ${d.pct.toFixed(1)}%</span>`;
+      html = `<span style="color:${gc};font-weight:bold;">📡 ${t('components.deckgl.tooltip.gpsJamming')}</span>` +
+             `<br><span style="opacity:.7;">${t('components.deckgl.tooltip.level')}: ${esc(severityLabel(d.level, { upper: false }))}</span>` +
+             `<br><span style="opacity:.5;">${t('popups.gpsJamming.navPerformance')}: ${fixed(d.pct, 1)}%</span>`;
     } else if (d._kind === 'tech') {
       html = `<span style="color:#44aaff;font-weight:bold;">💻 ${esc(d.title.slice(0, 50))}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.country)}</span>` +
-             (d.daysUntil >= 0 ? `<br><span style="opacity:.5;">In ${d.daysUntil} days</span>` : '');
+             `<br><span style="opacity:.7;">${country(d.country)}</span>` +
+             (d.daysUntil >= 0 ? `<br><span style="opacity:.5;">${esc(t('popups.techEvent.days.inDays', { count: d.daysUntil }))}</span>` : '');
     } else if (d._kind === 'conflictZone') {
       const ic = d.intensity === 'high' ? '#ff3030' : d.intensity === 'medium' ? '#ff8800' : '#ffcc00';
       html = `<span style="color:${ic};font-weight:bold;">⚔ ${esc(d.name)}</span>` +
              (d.parties.length ? `<br><span style="opacity:.7;">${d.parties.map(esc).join(', ')}</span>` : '') +
-             (d.casualties ? `<br><span style="opacity:.5;">Casualties: ${esc(d.casualties)}</span>` : '') +
-             `<details class="conflict-history-details" style="margin-top:6px;"><summary style="cursor:pointer;font-size:calc(9px * var(--wm-panel-effective-scale, 1));opacity:.6;list-style:none;user-select:none;padding:2px 0;">📜 HISTORICAL PROFILE</summary>` +
-             `<div class="conflict-history-content" style="margin-top:4px;"><span style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">Loading…</span></div></details>`;
+             (d.casualties ? `<br><span style="opacity:.5;">${t('components.deckgl.tooltip.casualties')}: ${esc(d.casualties)}</span>` : '') +
+             `<details class="conflict-history-details" style="margin-top:6px;"><summary style="cursor:pointer;font-size:calc(9px * var(--wm-panel-effective-scale, 1));opacity:.6;list-style:none;user-select:none;padding:2px 0;">📜 ${t('popups.mapPopup.historicalProfile')}</summary>` +
+             `<div class="conflict-history-content" style="margin-top:4px;"><span style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${t('common.loading')}</span></div></details>`;
     } else if (d._kind === 'milbase') {
       html = `<span style="color:#4488ff;font-weight:bold;">🏛 ${esc(d.name)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.type)}${d.country ? ' · ' + esc(d.country) : ''}</span>`;
+             `<br><span style="opacity:.7;">${esc(baseTypeLabel(d.type))}${d.country ? ' · ' + country(d.country) : ''}</span>`;
     } else if (d._kind === 'nuclearSite') {
       const nc = d.status === 'active' ? '#ffd700' : d.status === 'construction' ? '#ff8800' : '#888888';
       html = `<span style="color:${nc};font-weight:bold;">☢ ${esc(d.name)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.type)} · ${esc(d.status)}</span>`;
+             `<br><span style="opacity:.7;">${esc(lookupLabel('popups.nuclear.types', d.type) ?? d.type)} · ${esc(statusLabel(d.status, { upper: false }))}</span>`;
       if (d.operationalSince || d.treaties?.length || d.iaeaStatus || d.keyEvents?.length) {
-        html += `<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:calc(9px * var(--wm-panel-effective-scale, 1));opacity:.6;list-style:none;user-select:none;padding:2px 0;">📜 HISTORICAL PROFILE</summary>` +
+        html += `<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:calc(9px * var(--wm-panel-effective-scale, 1));opacity:.6;list-style:none;user-select:none;padding:2px 0;">📜 ${t('popups.mapPopup.historicalProfile')}</summary>` +
           `<div style="margin-top:4px;">` +
-          (d.operationalSince ? `<div style="display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;">OPERATIONAL SINCE</span><span>${esc(d.operationalSince)}</span></div>` : '') +
-          (d.treaties?.length ? `<div style="display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;">TREATIES</span><span>${d.treaties.map(esc).join(', ')}</span></div>` : '') +
-          (d.iaeaStatus ? `<div style="display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;">IAEA STATUS</span><span>${esc(d.iaeaStatus)}</span></div>` : '') +
-          (d.keyEvents?.length ? `<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:4px 0 2px;"><span style="opacity:.5;display:block;margin-bottom:2px;">KEY EVENTS</span>${d.keyEvents.map(e => `<div style="opacity:.7;">· ${esc(e)}</div>`).join('')}</div>` : '') +
+          (d.operationalSince ? `<div style="display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;">${t('popups.mapPopup.history.operationalSince')}</span><span>${esc(d.operationalSince)}</span></div>` : '') +
+          (d.treaties?.length ? `<div style="display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;">${t('popups.mapPopup.history.treaties')}</span><span>${d.treaties.map(esc).join(', ')}</span></div>` : '') +
+          (d.iaeaStatus ? `<div style="display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;">${t('popups.mapPopup.history.iaeaStatus')}</span><span>${esc(d.iaeaStatus)}</span></div>` : '') +
+          (d.keyEvents?.length ? `<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:4px 0 2px;"><span style="opacity:.5;display:block;margin-bottom:2px;">${t('popups.mapPopup.history.keyEvents')}</span>${d.keyEvents.map(e => `<div style="opacity:.7;">· ${esc(e)}</div>`).join('')}</div>` : '') +
           `</div></details>`;
       }
     } else if (d._kind === 'irradiator') {
-      html = `<span style="color:#ff8800;font-weight:bold;">⚠ Gamma Irradiator</span>` +
-             `<br><span style="opacity:.7;">${esc(d.city)}, ${esc(d.country)}</span>`;
+      html = `<span style="color:#ff8800;font-weight:bold;">⚠ ${t('popups.irradiator.subtitle')}</span>` +
+             `<br><span style="opacity:.7;">${esc(d.city)}, ${country(d.country)}</span>`;
     } else if (d._kind === 'spaceport') {
       const lc = d.launches === 'High' ? '#88ddff' : d.launches === 'Medium' ? '#44aaff' : '#aaaaaa';
       html = `<span style="color:${lc};font-weight:bold;">🚀 ${esc(d.name)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.operator)} · ${esc(d.country)}</span>` +
-             `<br><span style="opacity:.5;">Launch frequency: ${esc(d.launches)}</span>`;
+             `<br><span style="opacity:.7;">${esc(d.operator)} · ${country(d.country)}</span>` +
+             `<br><span style="opacity:.5;">${t('components.deckgl.tooltip.launchFrequency')}: ${esc(severityLabel(d.launches, { upper: false }))}</span>`;
     } else if (d._kind === 'earthquake') {
       const mc = d.magnitude >= 6 ? '#ff3030' : d.magnitude >= 4 ? '#ff8800' : '#ffcc00';
       html = `<span style="color:${mc};font-weight:bold;">🌍 M${d.magnitude.toFixed(1)}</span>` +
@@ -1903,11 +2002,11 @@ export class GlobeMap {
     } else if (d._kind === 'economic') {
       const ec = d.type === 'exchange' ? '#ffd700' : d.type === 'central-bank' ? '#4488ff' : '#44cc88';
       html = `<span style="color:${ec};font-weight:bold;">💰 ${esc(d.name)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.type)} · ${esc(d.country)}</span>` +
+             `<br><span style="opacity:.7;">${esc(lookupLabel('popups.economic.types', d.type) ?? d.type)} · ${country(d.country)}</span>` +
              (d.description ? `<br><span style="opacity:.5;white-space:normal;display:block;">${esc(d.description.slice(0, 70))}</span>` : '');
     } else if (d._kind === 'datacenter') {
-      html = `<span style="color:#88aaff;font-weight:bold;">🖥 ${esc(d.name)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.owner)} · ${esc(d.country)}</span>` +
+      html = `<span style="color:#a78bfa;font-weight:bold;">● ${esc(d.name)}</span>` +
+             `<br><span style="opacity:.7;">${esc(d.owner)} · ${country(d.country)}</span>` +
              `<br><span style="opacity:.5;">${esc(d.chipType)}</span>`;
     } else if (d._kind === 'waterway') {
       html = `<span style="color:#44aadd;font-weight:bold;">⚓ ${esc(d.name)}</span>` +
@@ -1915,8 +2014,8 @@ export class GlobeMap {
     } else if (d._kind === 'mineral') {
       const mc2 = d.status === 'producing' ? '#cc88ff' : '#8866bb';
       html = `<span style="color:${mc2};font-weight:bold;">💎 ${esc(d.mineral)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.name)} · ${esc(d.country)}</span>` +
-             `<br><span style="opacity:.5;">${esc(d.status)}</span>`;
+             `<br><span style="opacity:.7;">${esc(d.name)} · ${country(d.country)}</span>` +
+             `<br><span style="opacity:.5;">${esc(statusLabel(d.status, { upper: false }))}</span>`;
     } else if (d._kind === 'flightDelay') {
       // #3707: 'unknown' = no telemetry. Render desaturated grey (mirrors the
       // marker branch at line 1157) so the tooltip doesn't show yellow for
@@ -1926,34 +2025,39 @@ export class GlobeMap {
                : d.severity === 'moderate' ? '#ffaa00'
                : d.severity === 'unknown' ? '#7d7d8a'
                : '#ffee44';
-      html = `<span style="color:${sc};font-weight:bold;">✈ ${esc(d.iata)} — ${esc(d.severity.toUpperCase())}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.name)}, ${esc(d.country)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.delayType.replace(/_/g, ' '))}` +
-             (d.avgDelayMinutes > 0 ? ` · avg ${d.avgDelayMinutes}min` : '') + `</span>` +
+      html = `<span style="color:${sc};font-weight:bold;">✈ ${esc(d.iata)} — ${esc(severityLabel(d.severity))}</span>` +
+             `<br><span style="opacity:.7;">${esc(d.name)}, ${country(d.country)}</span>` +
+             `<br><span style="opacity:.7;">${esc(d.delayType === 'general' ? t('popups.flight.delaysReported') : lookupLabel('popups.flight', d.delayType) ?? d.delayType.replace(/_/g, ' '))}` +
+             (d.avgDelayMinutes > 0 ? ` · ${esc(t('components.deckgl.tooltip.avgDelay', { minutes: d.avgDelayMinutes }))}` : '') + `</span>` +
              (d.reason ? `<br><span style="opacity:.5;white-space:normal;display:block;">${esc(d.reason.slice(0, 70))}</span>` : '');
     } else if (d._kind === 'notamRing') {
-      html = `<span style="color:#ff2828;font-weight:bold;">⚠ NOTAM CLOSURE</span>` +
+      html = `<span style="color:#ff2828;font-weight:bold;">⚠ ${t('components.deckgl.tooltip.notamClosure')}</span>` +
              `<br><span style="opacity:.7;">${esc(d.name)}</span>` +
              (d.reason ? `<br><span style="opacity:.5;white-space:normal;display:block;">${esc(d.reason.slice(0, 100))}</span>` : '');
     } else if (d._kind === 'cableAdvisory') {
       const sc = d.severity === 'fault' ? '#ff2020' : '#ff8800';
-      html = `<span style="color:${sc};font-weight:bold;">🔌 ${esc(d.severity.toUpperCase())} — ${esc(d.title.slice(0, 50))}</span>` +
+      html = `<span style="color:${sc};font-weight:bold;">🔌 ${esc(t(d.severity === 'fault' ? 'popups.cable.fault' : 'popups.cable.degraded').toLocaleUpperCase(getCurrentLanguageTag()))} — ${esc(d.title.slice(0, 50))}</span>` +
              (d.impact ? `<br><span style="opacity:.7;white-space:normal;display:block;">${esc(d.impact.slice(0, 70))}</span>` : '') +
-             (d.repairEta ? `<br><span style="opacity:.5;">ETA: ${esc(d.repairEta)}</span>` : '');
+             (d.repairEta ? `<br><span style="opacity:.5;">${t('popups.repairEta')}: ${esc(d.repairEta)}</span>` : '');
     } else if (d._kind === 'repairShip') {
       const sc = d.status === 'on-station' ? '#44ff88' : '#44aaff';
       html = `<span style="color:${sc};font-weight:bold;">🚢 ${esc(d.name)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.status.replace(/-/g, ' '))}${d.operator ? ' · ' + esc(d.operator) : ''}</span>` +
-             (d.eta ? `<br><span style="opacity:.5;">ETA: ${esc(d.eta)}</span>` : '');
+             `<br><span style="opacity:.7;">${esc(repairShipStatusLabel(d.status))}${d.operator ? ' · ' + esc(d.operator) : ''}</span>` +
+             (d.eta ? `<br><span style="opacity:.5;">${t('popups.cableAdvisory.eta')}: ${esc(d.eta)}</span>` : '');
     } else if (d._kind === 'aisDisruption') {
       const sc = d.severity === 'high' ? '#ff2020' : d.severity === 'elevated' ? '#ff8800' : '#44aaff';
-      const typeLabel = d.type === 'gap_spike' ? 'Gap Spike' : 'Chokepoint Congestion';
+      const typeLabel = d.type === 'gap_spike' ? t('popups.aisGapSpike') : t('popups.chokepointCongestion');
       html = `<span style="color:${sc};font-weight:bold;">⛴ ${esc(typeLabel)}</span>` +
              `<br><span style="opacity:.7;">${esc(d.name)}</span>` +
-             `<br><span style="opacity:.5;">${esc(d.severity)} · ${esc(d.description.slice(0, 60))}</span>`;
+             `<br><span style="opacity:.5;">${esc(severityLabel(d.severity, { upper: false }))} · ${esc(d.description.slice(0, 60))}</span>`;
     } else if (d._kind === 'reservoirLevel') {
       const headline = reservoirHeadline(d.reservoir, { t, locale: getLocale(), nowMs: Date.now() });
       html = `<strong>${esc(d.reservoir.name)}</strong><br>${esc(reservoirStatusLabel(d.reservoir, t))} · ${esc(headline)}`;
+    } else if (d._kind === 'cyberIncident') {
+      const lang = getCurrentLanguageTag();
+      const place = d.incident.victim === null ? '' : ` · ${esc(cyberIncidentCountryName(d.incident.country, lang))}`;
+      html = `<strong>${esc(cyberIncidentTitle(d.incident, lang, t))}</strong>` +
+             `<br><span style="opacity:.7;">${esc(cyberIncidentKindLabel(d.incident.kind, t))}${place} · ${esc(countPhrase('components.deckgl.tooltip.sourcesReporting', d.incident.sources.length))}</span>`;
     } else if (d._kind === 'ukmtoIncident') {
       html = `<strong>${esc(ukmtoIncidentLabel(d.incident))}</strong><br>${esc(d.incident.description)}`;
     } else if (d._kind === 'newsLocation') {
@@ -1967,33 +2071,33 @@ export class GlobeMap {
       const altBand = d.alt < 2000 ? 'LEO' : d.alt < 35786 ? 'MEO' : 'GEO';
       const operatorName = SAT_OPERATOR_NAME[d.country] || getCountryNameByCode(d.country) || d.country;
       const overHit = getCountryAtCoordinates(d._lat, d._lng);
-      const overLabel = overHit ? overHit.name : 'Ocean';
+      const overLabel = overHit ? countryLabel(overHit.name, overHit.code) : t('orbitalWatch.satelliteSites.card.ocean');
       if (ORBITAL_WATCH_ENABLED) {
         el.classList.add('osat-card');
         html = `<div style="min-width:220px;"><div data-osat-card-body>${this.satelliteCardBodyHtml(d)}</div><div data-osat-sites></div></div>`;
       } else html = `<div style="min-width:220px;">` +
         `<span style="color:${sc};font-weight:bold;font-size:calc(12px * var(--wm-panel-effective-scale, 1));">${SAT_TYPE_EMOJI[d.type] || '\u{1F6F0}'} ${esc(d.name)}</span>` +
-        `<div style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0 6px;">NORAD ${esc(d.id)}</div>` +
+        `<div style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0 6px;">${esc(t('orbitalWatch.satelliteSites.card.norad', { id: d.id }))}</div>` +
         `<div style="display:grid;grid-template-columns:auto 1fr;gap:2px 8px;font-size:calc(11px * var(--wm-panel-effective-scale, 1));">` +
-        `<span style="opacity:.5;">Type</span><span>${esc(SAT_TYPE_LABEL[d.type] || d.type)}</span>` +
-        `<span style="opacity:.5;">Operator</span><span style="color:${sc}">${esc(operatorName)}</span>` +
-        `<span style="opacity:.5;">Over</span><span>${esc(overLabel)}</span>` +
-        `<span style="opacity:.5;">Alt. band</span><span>${altBand} \u00B7 ${Math.round(d.alt)} km</span>` +
-        `<span style="opacity:.5;">Incl.</span><span>${d.inclination.toFixed(1)}\u00B0</span>` +
-        `<span style="opacity:.5;">Velocity</span><span>${d.velocity.toFixed(1)} km/s</span>` +
+        `<span style="opacity:.5;">${t('orbitalWatch.satelliteSites.card.type')}</span><span>${esc(SAT_TYPE_LABEL[d.type] || d.type)}</span>` +
+        `<span style="opacity:.5;">${t('orbitalWatch.satelliteSites.card.operator')}</span><span style="color:${sc}">${esc(operatorName)}</span>` +
+        `<span style="opacity:.5;">${t('orbitalWatch.satelliteSites.card.over')}</span><span>${esc(overLabel)}</span>` +
+        `<span style="opacity:.5;">${t('orbitalWatch.satelliteSites.card.altBand')}</span><span>${altBand} \u00B7 ${Math.round(d.alt)} km</span>` +
+        `<span style="opacity:.5;">${t('orbitalWatch.satelliteSites.card.inclination')}</span><span>${d.inclination.toFixed(1)}\u00B0</span>` +
+        `<span style="opacity:.5;">${t('orbitalWatch.satelliteSites.card.velocity')}</span><span>${d.velocity.toFixed(1)} km/s</span>` +
         `</div></div>`;
     } else if (d._kind === 'imageryScene') {
       html = `<span style="color:#00b4ff;font-weight:bold;">&#128752; ${esc(d.satellite)}</span>` +
-             `<br><span style="opacity:.7;">${esc(d.datetime)}</span>`;
+             `<br><span style="opacity:.7;">${esc(formatSceneTime(d.datetime))}</span>`;
       if (d.resolutionM != null || d.mode) {
         const rp: string[] = [];
         if (d.resolutionM != null) rp.push(`${d.resolutionM}m`);
         if (d.mode) rp.push(esc(d.mode));
-        html += `<br><span style="opacity:.5;">Res: ${rp.join(' \u00B7 ')}</span>`;
+        html += `<br><span style="opacity:.5;">${t('components.deckgl.tooltip.resolution')}: ${rp.join(' \u00B7 ')}</span>`;
       }
       if (isAllowedPreviewUrl(d.previewUrl)) {
         const safeHref = escapeHtml(new URL(d.previewUrl!).href);
-        html += `<br><img src="${safeHref}" referrerpolicy="no-referrer" style="max-width:180px;max-height:120px;margin-top:4px;border-radius:4px;" class="imagery-preview" alt="">`;
+        html += `<br><img src="${safeHref}" referrerpolicy="no-referrer" loading="lazy" decoding="async" style="max-width:180px;max-height:120px;margin-top:4px;border-radius:4px;" class="imagery-preview" alt="">`;
       }
     } else if (d._kind === 'webcam') {
       html = '';
@@ -2022,16 +2126,16 @@ export class GlobeMap {
             if (!el.isConnected || !content.isConnected) return;
             const { conflictSince, recordedFatalities } = deriveConflictHistory(d, resp.data);
             const rows = [
-              conflictSince ? `<div style="display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;">CONFLICT SINCE</span><span>${esc(conflictSince)}</span></div>` : '',
-              d.peaceAgreements?.length ? `<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;display:block;margin-bottom:1px;">PEACE AGREEMENTS</span>${d.peaceAgreements.map(a => `<div style="opacity:.7;">· ${esc(a)}</div>`).join('')}</div>` : '',
+              conflictSince ? `<div style="display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;">${t('popups.mapPopup.history.conflictSince')}</span><span>${esc(conflictSince)}</span></div>` : '',
+              d.peaceAgreements?.length ? `<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;display:block;margin-bottom:1px;">${t('popups.mapPopup.history.peaceAgreements')}</span>${d.peaceAgreements.map(a => `<div style="opacity:.7;">· ${esc(a)}</div>`).join('')}</div>` : '',
               recordedFatalities > 0
-                ? `<div style="display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;">RECORDED FATALITIES</span><span>~${recordedFatalities.toLocaleString()}</span></div>`
-                : d.totalFatalities ? `<div style="display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;">TOTAL FATALITIES</span><span>${esc(d.totalFatalities)}</span></div>` : '',
+                ? `<div style="display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;">${t('popups.mapPopup.history.recordedFatalities')}</span><span>~${recordedFatalities.toLocaleString(getLocale())}</span></div>`
+                : d.totalFatalities ? `<div style="display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin:2px 0;"><span style="opacity:.5;">${t('popups.mapPopup.history.totalFatalities')}</span><span>${esc(d.totalFatalities)}</span></div>` : '',
             ].filter(Boolean).join('');
-            setTrustedHtml(content, trustedHtml(rows || '<span style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">No UCDP data found.</span>', 'legacy direct innerHTML migration'));
+            setTrustedHtml(content, trustedHtml(rows || `<span style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${t('components.deckgl.tooltip.noUcdpData')}</span>`, 'legacy direct innerHTML migration'));
           } catch {
             if (el.isConnected && content.isConnected) {
-              setTrustedHtml(content, trustedHtml('<span style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">Could not load history.</span>', 'legacy direct innerHTML migration'));
+              setTrustedHtml(content, trustedHtml(`<span style="opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));">${t('components.deckgl.tooltip.historyLoadFailed')}</span>`, 'legacy direct innerHTML migration'));
             }
           }
         });
@@ -2047,14 +2151,14 @@ export class GlobeMap {
 
       const metaSpan = document.createElement('span');
       metaSpan.style.cssText = 'display:block;opacity:.7;font-size:calc(11px * var(--wm-panel-effective-scale, 1));';
-      metaSpan.textContent = `${d.country} \u00B7 ${d.category}`;
+      metaSpan.textContent = `${countryLabel(d.country)} \u00B7 ${d.category}`;
       wrapper.appendChild(metaSpan);
 
       const previewDiv = document.createElement('div');
       previewDiv.style.marginTop = '4px';
       const loadingSpan = document.createElement('span');
       loadingSpan.style.cssText = 'opacity:.5;font-size:calc(11px * var(--wm-panel-effective-scale, 1));';
-      loadingSpan.textContent = 'Loading preview...';
+      loadingSpan.textContent = t('components.deckgl.webcam.loadingPreview');
       previewDiv.appendChild(loadingSpan);
       wrapper.appendChild(previewDiv);
 
@@ -2063,12 +2167,12 @@ export class GlobeMap {
       link.target = '_blank';
       link.rel = 'noopener';
       link.style.cssText = 'display:block;color:#00d4ff;font-size:calc(11px * var(--wm-panel-effective-scale, 1));text-decoration:none;';
-      link.textContent = 'Open on Windy \u2197';
+      link.textContent = t('components.deckgl.webcam.openOnWindy');
       wrapper.appendChild(link);
 
       const attribution = document.createElement('div');
       attribution.style.cssText = 'opacity:.4;font-size:calc(9px * var(--wm-panel-effective-scale, 1));margin-top:4px;';
-      attribution.textContent = 'Powered by Windy';
+      attribution.textContent = t('components.deckgl.webcam.poweredByWindy');
       wrapper.appendChild(attribution);
 
       import('@/services/webcams').then(({ fetchWebcamImage }) => {
@@ -2084,7 +2188,7 @@ export class GlobeMap {
           } else {
             const span = document.createElement('span');
             span.style.cssText = 'opacity:.5;font-size:calc(11px * var(--wm-panel-effective-scale, 1));';
-            span.textContent = 'Preview unavailable';
+            span.textContent = t('components.deckgl.webcam.previewUnavailable');
             previewDiv.appendChild(span);
           }
           const pinBtn = mountWebcamPinButton(() => ({
@@ -2104,11 +2208,11 @@ export class GlobeMap {
       const wrapper = el.firstElementChild!;
       const header = document.createElement('span');
       header.style.cssText = 'color:#00d4ff;font-weight:bold;';
-      header.textContent = `\u{1F4F7} ${d.count} webcams`;
+      header.textContent = `\u{1F4F7} ${countPhrase('components.deckgl.tooltip.webcamsCount', d.count)}`;
       wrapper.appendChild(header);
       const loadingSpan = document.createElement('span');
       loadingSpan.style.cssText = 'display:block;opacity:.5;font-size:calc(10px * var(--wm-panel-effective-scale, 1));';
-      loadingSpan.textContent = 'Loading list...';
+      loadingSpan.textContent = t('components.deckgl.webcam.loadingList');
       wrapper.appendChild(loadingSpan);
     }
     el.addEventListener('mouseenter', () => {
@@ -2168,14 +2272,14 @@ export class GlobeMap {
 
           const closeBtn2 = document.createElement('button');
           closeBtn2.style.cssText = 'position:absolute;top:4px;right:4px;background:none;border:none;color:#888;cursor:pointer;font-size:calc(14px * var(--wm-panel-effective-scale, 1));line-height:1;padding:2px 4px;';
-          closeBtn2.setAttribute('aria-label', 'Close');
+          closeBtn2.setAttribute('aria-label', t('common.close'));
           closeBtn2.textContent = '\u00D7';
           closeBtn2.addEventListener('click', () => this.hideTooltip());
           wrapper.appendChild(closeBtn2);
 
           const headerSpan = document.createElement('span');
           headerSpan.style.cssText = 'color:#00d4ff;font-weight:bold;';
-          headerSpan.textContent = `\u{1F4F7} ${webcams.length} webcams`;
+          headerSpan.textContent = `\u{1F4F7} ${countPhrase('components.deckgl.tooltip.webcamsCount', webcams.length)}`;
           wrapper.appendChild(headerSpan);
 
           const listDiv = document.createElement('div');
@@ -2186,13 +2290,13 @@ export class GlobeMap {
             item.style.cssText = 'padding:2px 0;cursor:pointer;color:#aaa;border-bottom:1px solid rgba(255,255,255,0.08);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
 
             const nameSpan = document.createElement('span');
-            nameSpan.textContent = webcam.title || webcam.category || 'Webcam';
+            nameSpan.textContent = webcam.title || webcam.category || t('components.deckgl.tooltip.webcam');
             item.appendChild(nameSpan);
 
             if (webcam.country) {
               const countrySpan = document.createElement('span');
               countrySpan.style.cssText = 'float:right;opacity:0.4;font-size:calc(10px * var(--wm-panel-effective-scale, 1));margin-left:6px;';
-              countrySpan.textContent = webcam.country;
+              countrySpan.textContent = countryLabel(webcam.country);
               item.appendChild(countrySpan);
             }
 
@@ -2236,7 +2340,7 @@ export class GlobeMap {
       `<div style="display:grid;grid-template-columns:auto 1fr;gap:2px 8px;font-size:calc(11px * var(--wm-panel-effective-scale, 1));">` +
       row(t(`${k}.type`), typeLabel === typeKey ? (SAT_TYPE_LABEL[d.type] || d.type) : typeLabel) +
       row(t(`${k}.operator`), operatorName) +
-      row(t(`${k}.over`), overHit ? overHit.name : t(`${k}.ocean`)) +
+      row(t(`${k}.over`), overHit ? countryLabel(overHit.name, overHit.code) : t(`${k}.ocean`)) +
       row(t(`${k}.altBand`), `${altBand} \u00B7 ${Math.round(d.alt)} km`) +
       row(t(`${k}.inclination`), `${d.inclination.toFixed(1)}\u00B0`) +
       row(t(`${k}.velocity`), `${d.velocity.toFixed(1)} km/s`) +
@@ -2343,9 +2447,9 @@ export class GlobeMap {
     setTrustedHtml(el, trustedHtml(`
       <span class="globe-beta-badge">BETA</span>
       <div class="zoom-controls">
-        <button class="map-btn zoom-in"    title="Zoom in" aria-label="Zoom in">+</button>
-        <button class="map-btn zoom-out"   title="Zoom out" aria-label="Zoom out">-</button>
-        <button class="map-btn zoom-reset" title="Reset view" aria-label="Reset view">&#8962;</button>
+        <button class="map-btn zoom-in"    title="${t('components.deckgl.zoomIn')}" aria-label="${t('components.deckgl.zoomIn')}">+</button>
+        <button class="map-btn zoom-out"   title="${t('components.deckgl.zoomOut')}" aria-label="${t('components.deckgl.zoomOut')}">-</button>
+        <button class="map-btn zoom-reset" title="${t('components.deckgl.resetView')}" aria-label="${t('components.deckgl.resetView')}">&#8962;</button>
       </div>`, "legacy direct innerHTML migration"));
     this.container.appendChild(el);
     el.addEventListener('click', (e) => {
@@ -2418,7 +2522,7 @@ export class GlobeMap {
       <input type="text" class="layer-search" placeholder="${t('components.deckgl.layerSearch')}" autocomplete="off" spellcheck="false" />
       <div class="toggle-list" style="max-height:32vh;overflow-y:auto;scrollbar-width:thin;">
         ${layers.map(({ key, label, icon, presentation }) => {
-            const explainLabel = escapeHtml(`Explain ${label} layer`);
+            const explainLabel = escapeHtml(t('components.deckgl.explainLayer', { layer: label }));
             const hasExplanation = hasCuratedLayerExplanation(key);
             return `
           <div class="layer-toggle-row" data-layer="${key}">
@@ -2446,6 +2550,7 @@ export class GlobeMap {
         if (layer) {
           const checked = (input as HTMLInputElement).checked;
           this.layers[layer] = checked;
+          if (checked) this.ensureStaticDataForLayer(layer);
           this.flushLayerChannels(layer);
           this.onLayerChangeCb?.(layer, checked, 'user');
           this.enforceLayerLimit();
@@ -2485,10 +2590,12 @@ export class GlobeMap {
       modeRow.className = 'webcam-mode-row';
       modeRow.style.cssText = 'display:none;padding:2px 6px 4px 24px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:#aaa;';
       const currentMode = (): string => this.webcamMarkerMode;
-      const renderModeLabel = (): string => currentMode() === 'emoji' ? '&#128247; icon mode' : '&#128512; emoji mode';
+      const renderModeLabel = (): string => currentMode() === 'emoji'
+        ? `&#128247; ${escapeHtml(t('components.deckgl.webcamIconMode'))}`
+        : `&#128512; ${escapeHtml(t('components.deckgl.webcamEmojiMode'))}`;
       const modeBtn = document.createElement('button');
       modeBtn.style.cssText = 'background:rgba(0,212,255,0.1);border:1px solid rgba(0,212,255,0.3);color:#00d4ff;font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:1px 6px;border-radius:3px;cursor:pointer;margin-left:2px;';
-      modeBtn.title = 'Toggle webcam marker style';
+      modeBtn.title = t('components.deckgl.webcamModeToggle');
       setTrustedHtml(modeBtn, trustedHtml(renderModeLabel(), "legacy direct innerHTML migration"));
       modeBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -2499,7 +2606,7 @@ export class GlobeMap {
         this.flushMarkers();
       });
       const modeLabel = document.createElement('span');
-      modeLabel.textContent = 'Marker: ';
+      modeLabel.textContent = `${t('components.deckgl.webcamMarker')}: `;
       modeRow.appendChild(modeLabel);
       modeRow.appendChild(modeBtn);
       webcamToggleEl.insertAdjacentElement('afterend', modeRow);
@@ -2633,13 +2740,15 @@ export class GlobeMap {
       add('military', this.vessels, { rank: m => (m._kind === 'vessel' && m.type === 'carrier' ? 1 : 0) });
       add('military', this.clusterMarkersInRange(cutoff));
     }
-    if (this.layers.weather) add('weather', this.weatherMarkers);
+    if (this.layers.weather) add('weather', this.weatherMarkersInRange(cutoff));
     if (this.layers.natural) {
       add('natural', this.naturalMarkers);
       add('natural', this.earthquakeMarkers, { rank: m => (m._kind === 'earthquake' ? m.magnitude : 0) });
     }
     if (this.layers.radiationWatch) add('radiationWatch', this.radiationMarkers);
     if (this.layers.economic) add('economic', this.economicMarkers);
+    // Nearness decides which campuses survive the cap (a power rank would hide small ones wherever the user looks);
+    // the markers arrive largest first, which the selector keeps, so small circles draw on top.
     if (this.layers.datacenters) add('datacenters', this.datacenterMarkers);
     if (this.layers.waterways) add('waterways', this.waterwayMarkers);
     if (this.layers.minerals) add('minerals', this.mineralMarkers);
@@ -2654,11 +2763,21 @@ export class GlobeMap {
     if (this.layers.reservoirLevels) add('reservoirLevels', this.reservoirMarkers);
     if (this.layers.iranAttacks) add('iranAttacks', this.iranMarkers);
     if (this.layers.outages) {
-      add('outages', this.outageMarkers);
-      add('outages', this.trafficAnomalyMarkers);
-      add('outages', this.ddosMarkers);
+      const now = Date.now();
+      const outageCutoff = outageTimeRangeCutoff(this.timeRange, now);
+      const outagesInRange = outageCutoff == null
+        ? this.outageMarkers
+        : this.outageMarkers.filter(m => intervalOverlapsTimeRange(m._time, m._endTime, outageCutoff, now));
+      if (outagesInRange.length) groups.push({ layer: 'outages', markers: outagesInRange });
+      const anomaliesInRange = cutoff == null
+        ? this.trafficAnomalyMarkers
+        : this.trafficAnomalyMarkers.filter(m => intervalOverlapsTimeRange(m._time, m._endTime, cutoff, now));
+      if (anomaliesInRange.length) groups.push({ layer: 'outages', markers: anomaliesInRange });
     }
+    const ddosLayer = ddosMarkerLayer(this.layers);
+    if (ddosLayer) add(ddosLayer, this.ddosMarkers);
     if (this.layers.cyberThreats) add('cyberThreats', this.cyberMarkers);
+    if (this.layers.cyberIncidents) add('cyberIncidents', this.cyberIncidentMarkers);
     if (this.layers.fires) add('fires', this.fireMarkers, { rank: m => (m._kind === 'fire' ? m.brightness : 0) });
     if (this.layers.protests) add('protests', this.protestMarkers);
     if (this.layers.ucdpEvents) add('ucdpEvents', this.ucdpMarkers, { rank: m => (m._kind === 'ucdp' ? m.deaths : 0) });
@@ -2790,25 +2909,37 @@ export class GlobeMap {
     return cutoff == null ? items : items.filter(item => item._time == null || item._time >= cutoff);
   }
 
-  /** The cluster with only the vessels seen inside the selected range, centered on them, or null when fewer than two are. */
+  /** The cluster with only the vessels seen inside the selected range, anchored on a surviving member, or null when fewer than two are. */
   private vesselClusterInRange(cluster: MilitaryVesselCluster, cutoff: number | null): MilitaryVesselCluster | null {
     if (cutoff == null || !cluster.vessels?.length) return cluster;
     const vessels = cluster.vessels.filter(v => (parseTimestamp(v.lastAisUpdate) ?? Infinity) >= cutoff);
     if (vessels.length === cluster.vessels.length) return cluster;
     // A lone vessel is already drawn as its own marker, and clusters are built from two or more.
     if (vessels.length < 2) return null;
-    const rad = Math.PI / 180;
+    const anchor = pickClusterAnchor(vessels);
     return {
       ...cluster,
       vessels,
       vesselCount: vessels.length,
-      lat: vessels.reduce((sum, v) => sum + v.lat, 0) / vessels.length,
-      // Circular mean, so a group straddling the date line stays in the Pacific.
-      lon: Math.atan2(
-        vessels.reduce((sum, v) => sum + Math.sin(v.lon * rad), 0),
-        vessels.reduce((sum, v) => sum + Math.cos(v.lon * rad), 0),
-      ) / rad,
+      lat: anchor.lat,
+      lon: anchor.lon,
     };
+  }
+
+  /** One marker per point, so alerts sharing a centroid are not stacked out of reach (#11871). */
+  private weatherMarkersInRange(cutoff: number | null): WeatherMarker[] {
+    const inRange = this.weatherAlerts.filter(a => cutoff == null || a._time == null || a._time >= cutoff);
+    const keys = new Map(inRange.map(a => [a.alert, a._key]));
+    const previous = this.weatherMarkersByContent;
+    this.weatherMarkersByContent = new Map();
+    return groupWeatherAlertsByPoint(inRange.map(a => a.alert)).map(group => {
+      const key = group.map(a => keys.get(a)).join('\n');
+      const lead = group[0]!;
+      const marker = previous.get(key)
+        ?? { _kind: 'weather' as const, _lat: lead.centroid![1], _lng: lead.centroid![0], alerts: group }; // centroid is [lon, lat]
+      this.weatherMarkersByContent.set(key, marker);
+      return marker;
+    });
   }
 
   private clusterMarkersInRange(cutoff: number | null): ClusterMarker[] {
@@ -2868,7 +2999,7 @@ export class GlobeMap {
         const geom = feat.geometry;
         if (!geom) continue;
         const rings = geom.type === 'Polygon' ? [geom.coordinates] : geom.type === 'MultiPolygon' ? geom.coordinates : [];
-        const name = (feat.properties?.name as string) ?? code;
+        const name = countryLabel((feat.properties?.name as string) ?? code, code);
         for (let ri = 0; ri < rings.length; ri++) {
           polys.push({ coords: this.getReversedRing('cii', code, ri, rings[ri] as number[][][]), name, _kind: 'cii', level: entry.level, score: entry.score });
         }
@@ -3165,8 +3296,9 @@ export class GlobeMap {
         break;
       case 'datacenters':
         if (!this.datacenterMarkers.length) {
-          this.datacenterMarkers = (AI_DATA_CENTERS as AIDataCenter[])
-            .filter(d => d.status !== 'decommissioned')
+          const active = (AI_DATA_CENTERS as AIDataCenter[]).filter(d => d.status !== 'decommissioned');
+          const offsets = markerStackOffsets(active, 14);
+          this.datacenterMarkers = active
             .map(d => ({
               _kind: 'datacenter' as const,
               _lat: d.lat,
@@ -3176,7 +3308,13 @@ export class GlobeMap {
               owner: d.owner,
               country: d.country,
               chipType: d.chipType,
-            }));
+              planned: d.status === 'planned',
+              sizingMW: aiDataCenterSizingMW(d) ?? 0,
+              sizePx: Math.round(2 * aiDataCenterDotRadius(d, GLOBE_DATACENTER_SIZE_ZOOM)),
+              _offset: offsets.get(d.id),
+            }))
+            // Largest first, so a smaller campus draws on top and stays clickable.
+            .sort((a, b) => b.sizingMW - a.sizingMW);
         }
         break;
       case 'waterways':
@@ -3216,24 +3354,49 @@ export class GlobeMap {
       case 'pipelines':
         if (!this.globePaths.length) {
           this.globePaths = [
-            ...(UNDERSEA_CABLES as UnderseaCable[]).map(c => ({
-              id: c.id,
-              name: c.name,
-              points: c.points,
-              pathType: 'cable' as const,
-              status: 'ok',
-            })),
-            ...(PIPELINES as Pipeline[]).map(p => ({
-              id: p.id,
-              name: p.name,
-              points: p.points,
-              pathType: p.type,
-              status: p.status,
-            })),
+            ...(UNDERSEA_CABLES as UnderseaCable[]).flatMap(c =>
+              getCableSegments(c).map(points => ({
+                id: c.id,
+                name: c.name,
+                points,
+                pathType: 'cable' as const,
+                status: 'ok',
+              }))
+            ),
+            ...this.buildPipelinePaths(),
           ];
+        }
+        // Route files are fetched only once pipelines are shown; cables alone never need them.
+        if (!this.destroyed && this.layers.pipelines) {
+          // Paths built while pipelines were off can predate routes another map already loaded;
+          // ensurePipelineRoutes() does not notify once every file is in, so rebuild them here.
+          this.refreshPipelinePaths();
+          this.unsubscribePipelineRoutes?.();
+          this.unsubscribePipelineRoutes = ensurePipelineRoutes(this.onPipelineRoutesLoaded);
         }
         break;
     }
+  }
+
+  /** Rebuild the pipeline entries of globePaths if they predate the cached route set. Returns whether they changed. */
+  private refreshPipelinePaths(): boolean {
+    if (!this.globePaths.length || getCachedPipelineRoutes() === this.globePathsRouteSet) return false;
+    this.globePaths = [...this.globePaths.filter(p => p.pathType === 'cable'), ...this.buildPipelinePaths()];
+    return true;
+  }
+
+  /** Catalog pipelines, on their GEM routes where the route files have one. */
+  private buildPipelinePaths(): GlobePath[] {
+    const routeSet = getCachedPipelineRoutes();
+    this.globePathsRouteSet = routeSet;
+    return resolveStaticPipelineRoutes(PIPELINES as Pipeline[], routeSet).map(p => ({
+      id: p.id,
+      name: p.name,
+      points: p.points,
+      pathType: p.type,
+      status: p.status,
+      approximate: p.approximate,
+    }));
   }
 
   private setMilitaryBaseMarkers(bases: MilitaryBase[]): void {
@@ -3375,17 +3538,7 @@ export class GlobeMap {
   }
 
   public setWeatherAlerts(alerts: WeatherAlert[]): void {
-    this.weatherMarkers = (alerts ?? [])
-      .filter(a => a.centroid != null)
-      .map(a => ({
-        _kind: 'weather' as const,
-        _lat: a.centroid![1],   // centroid is [lon, lat]
-        _lng: a.centroid![0],
-        _time: parseTimestamp(a.onset),
-        id: a.id,
-        severity: a.severity ?? 'Minor',
-        headline: a.headline ?? a.event ?? '',
-      }));
+    this.weatherAlerts = (alerts ?? []).map(a => ({ alert: a, _time: parseTimestamp(a.onset), _key: JSON.stringify(a) }));
     this.flushMarkers();
   }
 
@@ -3525,6 +3678,7 @@ export class GlobeMap {
     const toggle = this.layerTogglesEl?.querySelector(`.layer-toggle[data-layer="${layer}"] input`) as HTMLInputElement | null;
     if (toggle) toggle.checked = true;
     this.flushLayerChannels(layer);
+    this.onLayerChangeCb?.(layer, true, 'programmatic');
     this.enforceLayerLimit();
   }
 
@@ -3542,7 +3696,7 @@ export class GlobeMap {
   private updateLayerTruncationLabels(): void {
     const root = this.layerTogglesEl;
     if (!root) return;
-    renderLayerTruncationBadges(root, this.markerTruncation, 'rotate');
+    renderLayerTruncationBadges(root, this.markerTruncation, 'rotate', this.layerFeedCaps);
   }
 
   /**
@@ -3707,6 +3861,7 @@ export class GlobeMap {
     durationMs = SET_CENTER_ROTATION_MS,
   ): void {
     if (!this.globe) return;
+    target = { ...target, altitude: Math.max(target.altitude, this.capAltitude()) };
     this.wakeGlobe();
     const controls = this.controls;
     if (controls) {
@@ -3735,7 +3890,7 @@ export class GlobeMap {
         this.globe.pointOfView(progress === 1 ? target : {
           lat: start.lat + (target.lat - start.lat) * eased,
           lng: start.lng + (target.lng - start.lng) * eased,
-          altitude: start.altitude + (target.altitude - start.altitude) * eased,
+          altitude: Math.max(this.capAltitude(), start.altitude + (target.altitude - start.altitude) * eased),
         }, 0);
         if (progress === 1) {
           this.trySettleViewportMovement(false, generation);
@@ -3768,7 +3923,25 @@ export class GlobeMap {
   /** The point of view that draws (lat, lon) `offset` pixels from the canvas centre at `zoom`. */
   public centerForOffset(lat: number, lon: number, zoom: number, offset: ScreenOffset): { lat: number; lon: number } {
     const camera = this.globe?.camera() as { fov?: number } | undefined;
-    return globeCenterForOffset(lat, lon, mapZoomToGlobeAltitude(zoom), camera?.fov ?? 50, this.getDrawingRect()?.height ?? this.container.clientHeight, offset);
+    return globeCenterForOffset(lat, lon, mapZoomToGlobeAltitude(Math.min(zoom, this.zoomCap ?? Infinity)), camera?.fov ?? 50, this.getDrawingRect()?.height ?? this.container.clientHeight, offset);
+  }
+
+  private capAltitude(): number {
+    return this.zoomCap == null ? 0 : mapZoomToGlobeAltitude(this.zoomCap);
+  }
+
+  /**
+   * Caps how far the globe zooms in, or lifts the cap with null. The cap never goes past the zoom the
+   * texture holds, and a camera already closer is pulled back to it.
+   */
+  public setZoomCap(max: number | null): void {
+    this.zoomCap = max === null ? null : Math.min(max, GLOBE_TEXTURE_MAX_ZOOM);
+    if (!this.globe || !this.controls) return;
+    const minAltitude = this.zoomCap === null ? 0.01 : mapZoomToGlobeAltitude(this.zoomCap);
+    this.controls.minDistance = 100 * (1 + minAltitude);
+    if (this.viewportTarget) this.viewportTarget.altitude = Math.max(this.viewportTarget.altitude, minAltitude);
+    const pov = this.globe.pointOfView();
+    if (pov && pov.altitude < minAltitude) this.globe.pointOfView({ ...pov, altitude: minAltitude }, 0);
   }
 
   /** The canvas at the size the globe last drew; its CSS stretches it to a resized container before the renderer catches up. */
@@ -4127,11 +4300,12 @@ export class GlobeMap {
   }
 
   public setOutages(outages: InternetOutage[]): void {
-    this.outageMarkers = (outages ?? []).filter(o => o.lat != null && o.lon != null).map(o => ({
+    this.outageMarkers = (outages ?? []).filter(o => hasPlottableCoords(o.lat, o.lon)).map(o => ({
       _kind: 'outage' as const,
       _lat: o.lat,
       _lng: o.lon,
       _time: parseTimestamp(o.pubDate),
+      _endTime: parseTimestamp(o.endDate),
       id: o.id,
       title: o.title ?? '',
       severity: o.severity ?? 'partial',
@@ -4142,12 +4316,13 @@ export class GlobeMap {
 
   public setTrafficAnomalies(anomalies: ProtoTrafficAnomaly[]): void {
     this.trafficAnomalyMarkers = (anomalies ?? [])
-      .filter(a => a.latitude !== 0 || a.longitude !== 0)
+      .filter(a => hasPlottableCoords(a.latitude, a.longitude))
       .map(a => ({
         _kind: 'trafficAnomaly' as const,
         _lat: a.latitude,
         _lng: a.longitude,
         _time: parseTimestamp(a.startDate),
+        _endTime: a.endDate ? parseTimestamp(a.endDate) : null,
         id: a.uuid || `ta-${a.locationCode}-${a.startDate}`,
         type: a.type || '',
         locationName: a.locationName || '',
@@ -4155,9 +4330,9 @@ export class GlobeMap {
     this.flushMarkers();
   }
 
-  public setDdosLocations(hits: DdosLocationHit[]): void {
-    this.ddosMarkers = (hits ?? [])
-      .filter(h => h.latitude !== 0 || h.longitude !== 0)
+  public setDdosLocations(hits: DdosLocationHit[], layer7Hits: DdosLocationHit[] = []): void {
+    this.ddosMarkers = mergeDdosTargetLocations(hits, layer7Hits)
+      .filter(h => hasPlottableCoords(h.latitude, h.longitude))
       .map(h => ({
         _kind: 'ddosHit' as const,
         _lat: h.latitude,
@@ -4165,6 +4340,8 @@ export class GlobeMap {
         id: `ddos-${h.countryCode}`,
         countryName: h.countryName || '',
         percentage: h.percentage || 0,
+        layer3Percentage: h.layer3Percentage,
+        layer7Percentage: h.layer7Percentage,
       }));
     this.flushMarkers();
   }
@@ -4307,6 +4484,7 @@ export class GlobeMap {
         _lng: d.lon,
         _time: parseTimestamp(d.timestamp),
         id: `news-${i}-${d.title.slice(0, 20)}`,
+        news: d,
         article: d.article,
         title: d.title,
         threatLevel: d.threatLevel ?? 'info',
@@ -4324,15 +4502,21 @@ export class GlobeMap {
   public setSpeciesRecoveryZones(_zones: any[]): void {}
   public setRenewableInstallations(_installations: any[]): void {}
   public setCyberThreats(threats: CyberThreat[]): void {
-    this.cyberMarkers = (threats ?? []).filter(t => t.lat != null && t.lon != null).map(t => ({
+    this.cyberMarkers = (threats ?? []).filter(t => hasPlottableCoords(t.lat, t.lon)).map(t => ({
       _kind: 'cyber' as const,
-      _lat: t.lat,
-      _lng: t.lon,
+      _lat: t.lat!,
+      _lng: t.lon!,
       _time: parseTimestamp(t.lastSeen ?? t.firstSeen),
       id: t.id,
       indicator: t.indicator ?? '',
       severity: t.severity ?? 'low',
       type: t.type ?? 'malware_host',
+    }));
+    this.flushMarkers();
+  }
+  public setCyberIncidents(incidents: CyberIncident[]): void {
+    this.cyberIncidentMarkers = orderCyberIncidentsForDrawing(incidents).map(incident => ({
+      _kind: 'cyberIncident' as const, _lat: incident.lat, _lng: incident.lon, _time: incident.lastReportedAt, id: incident.id, incident,
     }));
     this.flushMarkers();
   }
@@ -4350,7 +4534,8 @@ export class GlobeMap {
     }));
     this.flushMarkers();
   }
-  public setFires(fires: Array<{ lat: number; lon: number; brightness: number; region: string; [key: string]: any }>): void {
+  public setFires(fires: Array<{ lat: number; lon: number; brightness: number; region: string; [key: string]: any }>, feedCap: LayerFeedCap | null = null): void {
+    this.layerFeedCaps = feedCap ? { fires: feedCap } : {};
     this.fireMarkers = (fires ?? []).filter(f => f.lat != null && f.lon != null).map(f => ({
       _kind: 'fire' as const,
       _lat: f.lat,
@@ -4808,6 +4993,8 @@ export class GlobeMap {
   // ─── Destroy ──────────────────────────────────────────────────────────────
 
   public destroy(): void {
+    this.unsubscribePipelineRoutes?.();
+    this.unsubscribePipelineRoutes = null;
     this.pendingMarkerGestureCleanup?.();
     this.controlDisclosureCleanups.forEach(cleanup => cleanup());
     this.controlDisclosureCleanups = [];

@@ -37,12 +37,16 @@ const { TOOL_REGISTRY } = mcpTesting;
 //   - operational:         relay heartbeats and similar — visible via /api/health, not MCP.
 // -----------------------------------------------------------------------------
 const EXCLUDED_FROM_MCP = new Map([
+  ['economic:national-debt-treasury:v1', 'operational: latest US Treasury Debt to the Penny record kept as the health probe for the daily re-anchor; the re-anchored figure is served through economic:national-debt:v1.'],
+  ['readout:digest:last-run', 'operational: daily experiment readout digest heartbeat written by Convex dispatch/watchdog; exposed via /api/health and owner-only internal MCP, not public MCP.'],
+  ['news:media-framing:v1:index', 'operational: seed index for framing health; get_media_perspective reads the per-subject framing labels through ListMediaPerspective.'],
   ['intelligence:cii-economic-stress:v1', 'internal-reference: dated economic members for future CII v15 (#10577 U20); no released scorer or MCP consumer.'],
   ['intelligence:cii-structural-prior:v1',
     'internal-reference: pinned WGI prior for the future CII scorer (#10577 U3); producer-only and not yet consumed by a released score or MCP tool.'],
   ['cyber:cve-reference:v1', 'deferred: standalone CISA KEV reference store; advisory/CVE lookup consumer and bounded MCP query are follow-ups to #6229.'],
   ['infra:grid-disruption-clock:v1', 'Panel-owned outage observations with reporting coverage, source times and warning checks. See the Grid disruption clock.'],
   ['maritime:ukmto-incidents:v1', 'UKMTO publisher reports await activation and source-aware MCP composition (#9831)'],
+  ['cyber:incidents:v1', 'deferred: LLM-extracted victim reports for the Cyber Incidents map layer; an MCP slice waits for the seeder\'s first production runs, so get_cyber_threats freshness is not tied to it (#12333).'],
   ['risk:scores:history:index',
     'operational: string index for daily CII health; MCP country history and weekly movers read the per-country sorted sets directly.'],
 
@@ -170,6 +174,8 @@ const EXCLUDED_FROM_MCP = new Map([
     'cascade-mirror: RPC variant of cyber:threats-bootstrap:v2 (covered by get_cyber_threats). Same seed-meta key (seed-meta:cyber:threats).'],
   ['conflict:ucdp-events-bootstrap:v1',
     'cascade-mirror: pre-compacted dashboard view of conflict:ucdp-events:v1 (covered by get_conflict_events). Carries the 150 rows the panel renders plus precomputed classifications/aggregates; agents must read the canonical key, which carries all 2,000 events (#5300).'],
+  ['conflict:ucdp-country-months:v1',
+    'cascade-mirror: pre-aggregated per-country monthly event/death totals projected from conflict:ucdp-events:v1 (covered by get_conflict_events) for the WM Analyst edge handler (#12132).'],
   ['conflict:humanitarian:v1',
     'deferred: per-country monthly humanitarian conflict-event/fatality aggregates (HDX HAPI) seeded by scripts/seed-conflict-intel.mjs. Different shape from get_conflict_events (event lists with geo-coordinates, not per-country monthly counts) — not a trivial _coverageKeys addition. No dedicated humanitarian/aid MCP tool exists yet; file a follow-up issue if/when one is planned rather than reusing #5554 (the bug fix this key\'s health-monitoring wiring shipped with).'],
   ['wildfire:fires-bootstrap:v1',
@@ -210,7 +216,7 @@ const EXCLUDED_FROM_MCP = new Map([
     'on-demand: RPC cache for military bases — deferred to a future expanded military tool.'],
   ['news:threat:summary:v1',
     'on-demand: relay-classify-only, written only when classify produces country matches (matches api/health.js:468 ON_DEMAND_KEYS rationale). Underlying news inputs already exposed via get_news_intelligence.'],
-  ['resilience:ranking:v29',
+  ['resilience:ranking:v30',
     'on-demand: RPC cache populated after Pro ranking requests (matches api/health.js:469 ON_DEMAND_KEYS rationale). Deferred to a future resilience tool.'],
   ['forecast:simulation-package:latest',
     'on-demand: written by writeSimulationPackage after deep forecast runs (matches api/health.js:466 ON_DEMAND_KEYS rationale). Internal pipeline artifact, not a queryable slice.'],
@@ -220,6 +226,8 @@ const EXCLUDED_FROM_MCP = new Map([
     'operational: persistent forecast resolution working ledger with raw per-forecast evidence and audit receipt state. Exposed through health and the sanitized get_forecast_scorecard archive view; raw ledger access remains private.'],
   ['forecast:calibration-map:v1',
     'operational: calibration map (#7070) written by seed-forecast-resolutions and read by seed-forecasts while its activation gate is eligible; the published probabilities reach MCP through the forecast tools, and its forward evaluation is internal to the scorecard, so no MCP tool.'],
+  ['correlation:findings:v1',
+    'operational: latest server-generated intelligence findings (#11687) written by seed-intelligence-findings; each finding is delivered as an intelligence_finding alert and the snapshot is surfaced through health, not a queryable MCP slice.'],
   ['correlation:market-alerts:ledger:v1',
     'operational: raw per-alert working ledger (#8867) written by seed-market-alert-ledger, surfaced through health and summarized by correlation:market-alerts:scorecard:v1; the row-level evidence is not a queryable MCP slice.'],
   ['forecast:bets:history:v1',
@@ -294,6 +302,8 @@ const EXCLUDED_FROM_MCP = new Map([
   ['economic:food-prices:odepa:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#11153).'],
   ['economic:food-prices:statcan:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#10837).'],
   ['economic:food-prices:ibge:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#10837).'],
+  ['economic:food-prices:gastat:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#11558).'],
+  ['economic:food-prices:insee:v1', 'source cache read by GetFoodPrices, which has no MCP tool yet; it serves dated local market prices and context (#12060).'],
   ['seed-meta:trade:monthly-sitc-my',
     'operational: meta-only health probe for the DOSM Malaysia monthly SITC trade history (~0.5 MB since 1990). GetMonthlySitcTrade serves the data; no MCP tool reads it yet.'],
   ['seed-meta:economic:world-cpi-imf',
@@ -328,8 +338,10 @@ const EXCLUDED_FROM_MCP = new Map([
     'operational: meta-only health heartbeat for the national air traffic series (#10719). Points live in one hash per UTC day, which rotates at midnight and cannot sit in the static registry. No MCP or dashboard consumer exists yet; the departure-collapse detector planned in #10719 is the first reader.'],
   ['seed-meta:aviation:traffic-history-wingbits',
     'operational: meta-only health heartbeat for the Wingbits cross-check of the national air traffic series (#10719). Same day-hash layout as seed-meta:aviation:traffic-history, so it cannot sit in the static registry; the departure-collapse detector is its first reader.'],
-  ['research:arxiv:v1:cs.AI::50',
-    'deferred: strict health seed probe added by #5055; future research MCP expansion can expose the ArXiv/HN trending feed.'],
+  ['seed-meta:aviation:traffic-detector',
+    'operational: meta-only health heartbeat for the departure-collapse detector (#10719, #11531). It records when the detector last ran and saved state, and how many markets could still raise a collapse; it is not a data slice for MCP.'],
+  ['seed-meta:research:arxiv-hn-trending',
+    'operational: aggregate arXiv publication heartbeat across tracked categories.'],
 
   // ===========================================================================
   // Deferred follow-up tools (explicit gaps named in the plan or related domain)
@@ -365,11 +377,11 @@ const EXCLUDED_FROM_MCP = new Map([
   ['supply_chain:hormuz_tracker:v1',
     'deferred: specialized Strait-of-Hormuz tracker; broader chokepoint coverage via get_chokepoint_status. Hormuz-specific tool deferred.'],
   ['resilience:static:index:v1',
-    'deferred to a future resilience tool (paired with resilience:ranking:v29).'],
+    'deferred to a future resilience tool (paired with resilience:ranking:v30).'],
   ['resilience:static:fao',
     'deferred to a future resilience tool (FAO Phase 3+ aggregate, paired with resilience:static:index:v1).'],
-  ['resilience:intervals:v12:US',
-    'deferred to a future resilience tool (formula-tagged sensitivity bands on top of resilience:ranking:v29).'],
+  ['resilience:intervals:v13:US',
+    'deferred to a future resilience tool (formula-tagged sensitivity bands on top of resilience:ranking:v30).'],
   ['product-catalog:v3',
     'deferred to a future product-catalog tool. Used by the dashboard to render product metadata, not a queryable data slice.'],
   ['climate:zone-normals:v1',
@@ -470,7 +482,7 @@ const EXCLUDED_FROM_MCP = new Map([
   // (could be a follow-up tool).
   ['energy:spine:v1:_countries',
     'deferred: per-country energy spine index; covered indirectly via get_energy_intelligence headline aggregates. Future expanded per-country energy tool would expose this.'],
-  ...['pgcb', 'petrobangla', 'niso', 'eskom', 'cammesa', 'gse', 'ons', 'anp', 'evn', 'korem', 'coes', 'iccc', 'fccc', 'mem', 'qatarenergy', 'erb', 'npa', 'sonabhy', 'zera', 'doe', 'anptl', 'creg', 'ursea', 'fuelwatch', 'oil111', 'ems', 'nosbih', 'mepso'].map(id => [
+  ...['pgcb', 'petrobangla', 'niso', 'eskom', 'cammesa', 'gse', 'ons', 'anp', 'evn', 'korem', 'coes', 'iccc', 'fccc', 'mem', 'qatarenergy', 'erb', 'npa', 'sonabhy', 'zera', 'doe', 'anptl', 'creg', 'ursea', 'fuelwatch', 'oil111', 'ems', 'nosbih', 'mepso', 'osinergmin'].map(id => [
     `energy:regional:${id}:v1`,
     'deferred: country-specific regional observations exposed by get-country-energy-profile; the MCP energy tool provides headline aggregates. A future per-country energy tool can expose these series.',
   ]),

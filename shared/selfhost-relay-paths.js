@@ -21,6 +21,7 @@ const RELAY_PATHS = new Set([
   '/api/market/v1/get-physical-premiums',
   '/api/market/v1/get-physical-divergence-index',
   '/api/intelligence/v1/classify-event',
+  '/api/intelligence/v1/compute-energy-shock',
   '/api/intelligence/v1/deduct-situation',
   '/api/intelligence/v1/get-country-intel-brief',
   '/api/intelligence/v1/get-country-coverage',
@@ -72,6 +73,10 @@ const RELAY_PATHS = new Set([
   '/api/aviation/v1/get-carrier-ops',
   '/api/aviation/v1/get-flight-status',
   '/api/aviation/v1/search-flight-prices',
+  '/api/investigations/v1/subscribe-investigation-tripwire',
+  '/api/investigations/v1/vote-investigation',
+  '/api/investigations/v1/pin-investigation',
+  '/api/investigations/v1/get-investigation-user-state',
 ]);
 
 function refuseMutation() {

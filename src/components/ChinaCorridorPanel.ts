@@ -31,32 +31,41 @@ const AVAILABILITY_LABELS: Record<CorridorAvailability, string> = {
   stale: 'Stale',
   unavailable: 'Unavailable',
 };
-type MetricField = { key: string; label: string; format: (value: number) => string };
+/** Availability as a badge tone (panel design language). */
+const AVAILABILITY_TONES: Record<CorridorAvailability, string> = {
+  available: 'positive',
+  partial: 'caution',
+  stale: 'caution',
+  unavailable: 'neutral',
+};
+const statusBadge = (availability: CorridorAvailability): string =>
+  `<span class="wm-badge wm-badge--${AVAILABILITY_TONES[availability]} china-corridor-status china-corridor-status--${availability}">${escapeHtml(AVAILABILITY_LABELS[availability])}</span>`;
+type MetricField = { key: string; fallbackKey?: string; label: string; format: (value: number) => string };
 
 const formatCount = (value: number): string => Math.round(value).toLocaleString();
 const formatSignedPercent = (value: number): string =>
   `${value > 0 ? '+' : ''}${value.toLocaleString(undefined, { maximumFractionDigits: 1 })}%`;
-const formatDwt = (value: number): string =>
+const formatTonnes = (value: number): string =>
   value >= 1_000_000
-    ? `${(value / 1_000_000).toFixed(1)}M DWT`
+    ? `${(value / 1_000_000).toFixed(1)}M t`
     : value >= 1_000
-      ? `${(value / 1_000).toFixed(0)}K DWT`
-      : `${Math.round(value)} DWT`;
+      ? `${(value / 1_000).toFixed(0)}K t`
+      : `${Math.round(value)} t`;
 
 const SIGNAL_METRIC_FIELDS: Partial<Record<ChinaCorridorSignalFamily, readonly MetricField[]>> = {
   port: [
     { key: 'tankerCalls30d', label: 'Tanker calls (30d)', format: formatCount },
     { key: 'trendDelta', label: 'Change vs prior 30d', format: formatSignedPercent },
-    { key: 'importTankerDwt30d', label: 'Import tankers (30d)', format: formatDwt },
-    { key: 'exportTankerDwt30d', label: 'Export tankers (30d)', format: formatDwt },
+    { key: 'importTankerTonnes30d', fallbackKey: 'importTankerDwt30d', label: 'Import tanker cargo (30d)', format: formatTonnes },
+    { key: 'exportTankerTonnes30d', fallbackKey: 'exportTankerDwt30d', label: 'Export tanker cargo (30d)', format: formatTonnes },
   ],
 };
 
 function metricsHtml(signal: CorridorSourceSignal): string {
-  const items = (SIGNAL_METRIC_FIELDS[signal.family] ?? []).flatMap(({ key, label, format }) => {
-    const value = signal.metrics[key];
-    if (typeof value !== 'number' || !Number.isFinite(value)) return [];
-    return [`<span><span class="china-corridor-source__metric-label">${escapeHtml(label)}</span> ${escapeHtml(format(value))}</span>`];
+  const items = (SIGNAL_METRIC_FIELDS[signal.family] ?? []).flatMap(({ key, fallbackKey, label, format }) => {
+    const raw = signal.metrics[key] ?? (fallbackKey ? signal.metrics[fallbackKey] : undefined);
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) return [];
+    return [`<span><span class="china-corridor-source__metric-label">${escapeHtml(label)}</span> ${escapeHtml(format(raw))}</span>`];
   });
   return items.length > 0 ? `<div class="china-corridor-source__metrics">${items.join(' ')}</div>` : '';
 }
@@ -123,9 +132,7 @@ function conditionHtml(condition: ChinaCorridorCondition): string {
     <article class="china-corridor-condition" data-family="${condition.family}" data-availability="${condition.availability}">
       <header>
         <h4>${escapeHtml(FAMILY_LABELS[condition.family])}</h4>
-        <span class="china-corridor-status china-corridor-status--${condition.availability}">
-          ${escapeHtml(AVAILABILITY_LABELS[condition.availability])}
-        </span>
+        ${statusBadge(condition.availability)}
       </header>
       <div class="china-corridor-provider">Provider family: ${escapeHtml(condition.providerId)}</div>
       ${sourceBody}
@@ -143,8 +150,6 @@ export class ChinaCorridorPanel extends Panel {
     super({
       id: 'china-corridors',
       title: 'China Logistics Corridors',
-      className: 'panel-wide',
-      defaultRowSpan: 2,
       infoTooltip: 'Transparent control towers for four reviewed China logistics corridors. Each condition retains its own source, time, availability, and freshness; no aggregate risk score is produced.',
     });
     this.content.addEventListener('click', (event) => this.handleClick(event));
@@ -263,7 +268,7 @@ export class ChinaCorridorPanel extends Panel {
       </button>`;
     }).join('');
     const filters = CHINA_CORRIDOR_SIGNAL_FAMILIES.map((family) =>
-      `<button type="button" class="panel-tab china-corridor-filter${this.selectedFamilies.has(family) ? ' active' : ''}" data-family-filter="${family}" aria-pressed="${this.selectedFamilies.has(family)}">${escapeHtml(FAMILY_LABELS[family])}</button>`,
+      `<button type="button" class="panel-filter china-corridor-filter${this.selectedFamilies.has(family) ? ' active' : ''}" data-family-filter="${family}" aria-pressed="${this.selectedFamilies.has(family)}">${escapeHtml(FAMILY_LABELS[family])}</button>`,
     ).join('');
     const conditions = selected.conditions
       .filter((condition) => this.selectedFamilies.has(condition.family))
@@ -273,14 +278,14 @@ export class ChinaCorridorPanel extends Panel {
     this.setSafeContent(unsafeRawHtml(`
       <div class="china-corridor-panel">
         <div class="china-corridor-compare" role="tablist" aria-label="Compare China logistics corridors">${compare}</div>
-        <div class="panel-tabs china-corridor-filters" role="group" aria-label="Signal-family filters">${filters}</div>
+        <div class="panel-filters china-corridor-filters" role="group" aria-label="Signal-family filters">${filters}</div>
         <section id="china-corridor-tabpanel" role="tabpanel" aria-labelledby="china-corridor-tab-${selected.id}">
           <div class="china-corridor-detail__heading">
             <div>
               <h3>${escapeHtml(selected.name)}</h3>
               <p class="china-corridor-description">${escapeHtml(selected.description)}</p>
             </div>
-            <span class="china-corridor-status china-corridor-status--${selected.availability}">${escapeHtml(AVAILABILITY_LABELS[selected.availability])}</span>
+            ${statusBadge(selected.availability)}
           </div>
           ${this.showRendererHint
             ? `<p class="china-corridor-renderer-hint" role="status">${escapeHtml(RENDERER_HINT)}</p>`

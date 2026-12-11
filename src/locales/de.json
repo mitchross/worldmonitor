@@ -242,7 +242,6 @@
       "help": "Frozen v1 Evidenzwerte für Nahrung, Energie, Demografie, Technologie und Verteidigung. Erweitern Sie eine Zeile, um Eingaben, Quellenherkunft und Gründe für fehlende Daten zu prüfen.",
       "loading": "Lade die fünf-Faktor-Scorecard…",
       "unavailable": "Fünf-Faktor-Scorecard nicht verfügbar.",
-      "proLocked": "Upgrade auf PRO für die fünf-Faktor-Resilienz-Scorecard",
       "insufficient": "Nicht genügend Daten",
       "notAvailable": "Nicht verfügbar",
       "noEvidence": "Keine Evidenz für diese Säule verfügbar.",
@@ -415,7 +414,9 @@
     "panelCatCommodityEcon": "Wirtschaft & Handel",
     "panelCatHappyNews": "Gute Nachrichten",
     "panelCatHappyPlanet": "Planet & Spenden",
-    "embed": "Einbetten"
+    "embed": "Einbetten",
+    "searchPlaceholder": "Land, Thema, Ticker, Panel suchen…",
+    "searchMobilePlaceholder": "Land, Thema suchen…"
   },
   "panels": {
     "liveNews": "Live-Nachrichten",
@@ -456,6 +457,7 @@
     "etfFlows": "Bitcoin-Fonds-Kapitalströme",
     "stablecoins": "Stablecoins",
     "deduction": "Lagebeurteilung",
+    "mediaPerspective": "Medienperspektive",
     "ucdpEvents": "Bewaffnete Konfliktereignisse",
     "giving": "Globale Spenden",
     "supplyChain": "Lieferkette",
@@ -610,7 +612,8 @@
         "outages": "Internetausfälle umschalten",
         "tradeRoutes": "Handelsrouten umschalten",
         "canadaRoads": "Overlay für kanadische Straßen umschalten",
-        "canadaAlerts": "Overlay für kanadische Provinznotwarnungen umschalten"
+        "canadaAlerts": "Overlay für kanadische Provinznotwarnungen umschalten",
+        "cyberIncidents": "Cyber-Vorfälle umschalten"
       },
       "view": {
         "dark": "Zum Dunkelmodus wechseln",
@@ -677,7 +680,12 @@
       "flightNotFound": "Keine aktuelle Position für {{callsign}} gefunden",
       "addPanel": "Hinzufügen",
       "sentAlerts": "An dich gesendete Benachrichtigungen",
-      "sentAlertTime": "Gesendet {{time}}"
+      "sentAlertTime": "Gesendet {{time}}",
+      "trySearching": "Versuchen Sie zu suchen",
+      "searchAllIntel": "Alle Daten durchsuchen",
+      "countryBrief": "Länderübersicht",
+      "oilEnergy": "Öl und Energie",
+      "popularSearches": "Beliebte Suchanfragen"
     },
     "signal": {
       "title": "NACHRICHTENDIENSTLICHE ERKENNTNIS",
@@ -727,7 +735,6 @@
       "copied": "Kopiert!",
       "opening": "Wird geöffnet...",
       "error": "Die Story konnte nicht generiert werden.",
-      "shareTitle": "Story teilen",
       "close": "Schließen"
     },
     "mobileWarning": {
@@ -786,74 +793,13 @@
       "skipSetupPro": "Setup überspringen: Melden Sie sich mit World Monitor Pro an, um Cloud-Daten statt Ihrer eigenen API-Schlüssel zu nutzen.",
       "getPro": "World Monitor Pro erwerben"
     },
-    "countryIntel": {
-      "identifying": "Land wird identifiziert...",
-      "locating": "Region wird gesucht...",
-      "instabilityIndex": "Instabilitätsindex",
-      "protests": "Proteste",
-      "militaryAircraft": "Mil. Flugzeuge",
-      "militaryVessels": "Mil. Schiffe",
-      "outages": "Ausfälle",
-      "earthquakes": "Erdbeben",
-      "loadingIndex": "Index wird geladen...",
-      "loadingMarkets": "Prognosemärkte werden geladen...",
-      "generatingBrief": "Lagebericht wird erstellt...",
-      "cached": "Zwischengespeichert",
-      "fresh": "Aktuell",
-      "noMarkets": "Keine Prognosemärkte gefunden",
-      "predictionMarkets": "Prognosemärkte",
-      "unavailable": "KI-Briefing momentan nicht verfügbar."
-    },
     "countryBrief": {
-      "components": {
-        "unrest": "Unruhe",
-        "conflict": "Konflikt",
-        "security": "Militäraktivität",
-        "information": "Informationen"
-      },
-      "signals": {
-        "protests": "Proteste",
-        "militaryAir": "Mil. Flugzeuge",
-        "militarySea": "Mil. Schiffe",
-        "outages": "Ausfälle",
-        "earthquakes": "Erdbeben",
-        "displaced": "Vertriebene",
-        "climate": "Klimastress",
-        "conflictEvents": "Konfliktereignisse",
-        "gpsJammingZones": "Navigationsstörungszonen",
-        "activeStrikes": "aktive Angriffe",
-        "aviationDisruptions": "Flughafenstörungen"
-      },
-      "loadingIndex": "Index wird geladen...",
-      "identifying": "Land wird identifiziert...",
-      "locating": "Region wird gesucht...",
-      "limitedCoverage": "Begrenzte Berichterstattung",
-      "instabilityIndex": "Instabilitätsindex",
-      "notTracked": "Nicht überwacht – {{country}} ist nicht in der Tier-1-Liste des Country Instability Index enthalten",
-      "intelBrief": "Nachrichtendienstliche Lagebeurteilung",
-      "generatingBrief": "Lagebericht wird erstellt...",
-      "topNews": "Top-Nachrichten",
-      "activeSignals": "Ländersignale",
-      "timeline": "7-Tage-Zeitleiste",
-      "predictionMarkets": "Prognosemärkte",
-      "loadingMarkets": "Prognosemärkte werden geladen...",
-      "infrastructure": "Infrastrukturexposition",
-      "briefUnavailable": "KI-Briefing momentan nicht verfügbar.",
-      "cached": "Zwischengespeichert",
-      "fresh": "Aktuell",
-      "noMarkets": "Keine Prognosemärkte gefunden",
-      "timeAgo": {
-        "m": "Vor {{count}}m",
-        "h": "Vor {{count}}h",
-        "d": "Vor {{count}}d"
-      },
       "infra": {
         "pipeline": "Pipelines",
         "cable": "Unterseekabel",
         "datacenter": "Rechenzentren",
         "base": "Militärstützpunkte",
-        "nuclear": "Nukleare Anlagen",
-        "port": "Häfen"
+        "nuclear": "Nukleare Anlagen"
       }
     },
     "settingsWindow": {
@@ -965,7 +911,6 @@
     },
     "economic": {
       "indicators": "Indikatoren",
-      "gov": "Staat",
       "noSpending": "Keine aktuellen Regierungsaufträge",
       "awards": "Aufträge",
       "noIndicatorData": "Noch keine Indikatordaten vorhanden – Federal Reserve Economic Data wird möglicherweise geladen",
@@ -1032,7 +977,20 @@
       "productionProLocked": "Upgrade auf PRO für Bergbau- und Raffinerie-Länderanteile mit Konzentration (Produzentenkonzentrationsindex) nach Stufe.",
       "partialTransitCoverage": "Transitdaten nicht verfügbar: {{names}}",
       "oilPipelinesUnavailable": "Ölpipeline-Daten nicht verfügbar",
-      "gasPipelinesUnavailable": "Gaspipeline-Daten nicht verfügbar"
+      "gasPipelinesUnavailable": "Gaspipeline-Daten nicht verfügbar",
+      "factWarning": "Warnung",
+      "factTraffic": "Verkehr vs. Normal",
+      "factCoverage": "Nutzbare Erfassung",
+      "warningsUnavailable": "Warnungen nicht verfügbar",
+      "transitCountUnavailable": "Transitanzahl nicht verfügbar",
+      "coverageTimeUnavailable": "Erfassungszeit nicht verfügbar",
+      "partialCoverage": "teilweise Erfassung",
+      "avg7dVsBaseline": "7-Tage-Durchschnitt {{avg}}/Tag vs. Basislinie {{baseline}}/Tag",
+      "baselinePerDay": "Basislinie {{baseline}}/Tag",
+      "flowVsNormal": "~{{current}} Mio. Fass/Tag ({{pct}}% des Normalwerts von {{baseline}} Mio. Fass/Tag)",
+      "coverageTransits": "Transite {{date}}",
+      "coverageFlow": "Fluss {{date}}",
+      "coverageStatus": "Status {{date}}"
     },
     "tradePolicy": {
       "tariffs": "Zölle",
@@ -1140,7 +1098,15 @@
         "conflict": "Konfliktzone",
         "diseaseAlert": "Krankheitsalarm",
         "diseaseWarning": "Krankheitswarnung",
-        "diseaseWatch": "Krankheitsbeobachtung"
+        "diseaseWatch": "Krankheitsbeobachtung",
+        "resilienceVeryLow": "Resilienz: Sehr niedrig",
+        "resilienceLow": "Resilienz: Niedrig",
+        "resilienceModerate": "Resilienz: Mittel",
+        "resilienceHigh": "Resilienz: Hoch",
+        "resilienceVeryHigh": "Resilienz: Sehr hoch",
+        "breakthrough": "Durchbruch",
+        "happyCountry": "Zufriedenes Land",
+        "instabilityScale": "Instabilitätsskala"
       },
       "timeAll": "Alle",
       "layers": {
@@ -1148,7 +1114,7 @@
         "techHQs": "Tech-Zentralen",
         "accelerators": "Accelerators",
         "cloudRegions": "Cloud-Regionen",
-        "aiDataCenters": "KI-Rechenzentren",
+        "aiDataCenters": "Rechenzentren",
         "underseaCables": "Unterseekabel",
         "internetOutages": "Internet-Störungen",
         "cyberThreats": "Cyber-Bedrohungen",
@@ -1195,7 +1161,22 @@
         "canadaAlerts": "Kanada-Warnungen",
         "notamAirspace": "NOTAM-Luftraumbeschränkungen",
         "no2Activity": "Industrielle Aktivität",
-        "reservoirLevels": "Wasserstände"
+        "reservoirLevels": "Wasserstände",
+        "radiationWatch": "Strahlungsüberwachung",
+        "aircraftEmergencies": "Flugzeugnotfälle",
+        "resilienceScore": "Länderresilienz",
+        "sanctions": "Sanktionen",
+        "miningSites": "Bergbaustandorte",
+        "processingPlants": "Verarbeitungsanlagen",
+        "commodityPorts": "Rohstoffhäfen",
+        "webcams": "Live-Webcams",
+        "diseaseOutbreaks": "Krankheitsausbrüche",
+        "storageFacilities": "Speicheranlagen",
+        "fuelShortages": "Treibstoffmangel",
+        "liveTankers": "Live-Tankerpositionen",
+        "hormuzBypass": "Hormus-Umgehung STS",
+        "aiLabs": "AI-Forschungslabore",
+        "cyberIncidents": "Cyber-Vorfälle"
       },
       "layersTitle": "Ebenen",
       "layerSearch": "Ebenen suchen...",
@@ -1215,7 +1196,6 @@
         "protestsCount": "{{count}} Proteste",
         "techHQsCount": "{{count}} Tech-Zentralen",
         "techEventsCount": "{{count}} Tech-Events",
-        "dataCentersCount": "{{count}} Rechenzentren",
         "underseaCable": "Unterseekabel",
         "pipeline": "Pipeline",
         "conflictZone": "Konfliktzone",
@@ -1226,7 +1206,6 @@
         "advisory": "Hinweis",
         "repairShip": "Reparaturschiff",
         "internetOutage": "Internetausfall",
-        "medium": "mittel",
         "news": "Nachricht",
         "undisclosed": "Nicht bekannt gegeben",
         "stake": "Anteil",
@@ -1236,7 +1215,87 @@
         "lastMonth": "letzten Monat",
         "sourceUnhcrOdp": "Quelle: UNHCR Operational Data Portal",
         "displaced": "Vertriebene",
-        "sourceIdmc": "Quelle: IDMC"
+        "sourceIdmc": "Quelle: IDMC",
+        "forecastTrack": "Prognostizierte Bahn",
+        "pastTrack": "Vergangene Bahn",
+        "forecastCone": "Prognostizierter Unsicherheitskegel",
+        "notObservedFootprint": "Kein beobachteter Sturmfußabdruck",
+        "imdCyclone": "IMD-Zyklon",
+        "forecastWindRadii": "Prognostizierte Windradien {{threshold}} kt",
+        "imdSource": "India Meteorological Department · kein beobachteter Fußabdruck",
+        "vsBaseline": "{{delta}} gegenüber Basiswert",
+        "notamClosure": "NOTAM-SPERRUNG",
+        "noNo2Region": "Keine NO2-Aktivitätsregion",
+        "plantTypes": {
+          "smelter": "Schmelzwerk",
+          "refinery": "Raffinerie",
+          "separation": "Trennanlage",
+          "processing": "Verarbeitungsanlage"
+        },
+        "gpsJamming": "GPS-Störung",
+        "trafficAnomaly": "Verkehrsanomalie",
+        "positiveEvent": "Positives Ereignis",
+        "happiness": "Zufriedenheit",
+        "noCiiData": "Keine Daten zur Landesinstabilität",
+        "noResilienceData": "Keine Resilienz-Daten",
+        "insufficientData": "Unzureichende Daten",
+        "lowConfidence": "Geringe Konfidenz",
+        "outsideHeadlineRanking": "Außerhalb der Hauptrangliste",
+        "visualBand": "Visuelle Stufe",
+        "apiLevel": "API-Stufe",
+        "renewable": "Erneuerbar",
+        "resolution": "Auflösung",
+        "webcam": "Webcam",
+        "parties": "Parteien",
+        "casualties": "Opfer",
+        "escalation": "Eskalation: {{score}}/5",
+        "usniInPort": "im Hafen, laut USNI",
+        "usniApprox": "ungefähr, laut USNI",
+        "activity": "Aktivität",
+        "ddosTarget": "DDoS-Ziel: {{country}}",
+        "attackTrafficShare": "{{share}} des Angriffsverkehrs",
+        "wildfire": "Waldbrand",
+        "fire": "Brand",
+        "brightness": "Helligkeit",
+        "versus": "{{a}} gegen {{b}}",
+        "displacement": "Vertreibung",
+        "refugees": "Flüchtlinge",
+        "level": "Stufe",
+        "launchFrequency": "Startfrequenz",
+        "avgDelay": "durchschn. {{minutes}} min",
+        "noUcdpData": "Keine UCDP-Daten gefunden.",
+        "historyLoadFailed": "Verlauf konnte nicht geladen werden.",
+        "namedFinancialCenter": "Finanzzentrum {{name}}",
+        "basesCount_one": "{{value}} Stützpunkt",
+        "basesCount_other": "{{value}} Stützpunkte",
+        "cases_one": "{{value}} Fall",
+        "cases_other": "{{value}} Fälle",
+        "sourcesReporting_one": "{{value}} Quelle meldet",
+        "sourcesReporting_other": "{{value}} Quellen melden",
+        "webcamsCount_one": "{{value}} Webcam",
+        "webcamsCount_other": "{{value}} Webcams",
+        "conflictEventsCount_one": "{{value}} Konfliktereignis",
+        "conflictEventsCount_other": "{{value}} Konfliktereignisse",
+        "fatalitiesCount_one": "{{value}} Todesfall",
+        "fatalitiesCount_other": "{{value}} Todesfälle",
+        "climateTypes": {
+          "warm": "Wärmeanomalie",
+          "cold": "Kälteanomalie",
+          "wet": "Nassanomalie",
+          "dry": "Trockenheitsanomalie",
+          "mixed": "Gemischte Anomalie"
+        },
+        "renewableTypes": {
+          "solar": "Solarenergie",
+          "wind": "Windkraft",
+          "hydro": "Wasserkraft",
+          "geothermal": "Geothermie"
+        },
+        "recoveryStatus": {
+          "recovered": "Erholt",
+          "recovering": "In Erholung",
+          "stabilized": "Stabilisiert"
+        }
       },
       "layerHelp": {
         "title": "Leitfaden zu Kartenebenen",
@@ -1267,7 +1326,7 @@
           "techHQs": "Hauptsitze großer Technologieunternehmen",
           "techAccelerators": "Y Combinator, Techstars, 500 Startup-Standorte",
           "infraCables": "Wichtige Unterwasser-Glasfaserkabel (Internet-Backbone)",
-          "infraDatacenters": "KI-Rechencluster >=10.000 GPUs",
+          "infraDatacenters": "AI-Campus mit mindestens 10.000 GPUs als violette Kreise, skaliert nach Leistung. Die WebGL-Karte zeigt auch alle anderen Rechenzentren, für die wir Standortdaten haben",
           "infraOutages": "Internetausfälle und Dienstunterbrechungen",
           "naturalEventsTech": "Erdbeben, Stürme, Brände (kann Rechenzentren beeinträchtigen)",
           "weatherAlerts": "Offizielle Unwetterwarnungen nationaler Wetterdienste (NWS, ECCC, WMO SWIC)",
@@ -1296,7 +1355,6 @@
           "militaryActivity": "Live-Verfolgung von Militärflugzeugen und Schiffen",
           "infraCablesFull": "Wichtige Unterwasser-Glasfaserkabel (20 Backbone-Strecken)",
           "infraPipelinesFull": "Öl-/Gaspipelines (Nord Stream, TAPI usw.)",
-          "infraDatacentersFull": "Nur KI-Rechencluster >=10.000 GPUs",
           "transportShipping": "Live-Schiffspositionen von Schiffstranspondern",
           "transportDelays": "Verspätungen am Flughafen und Bodenstopps (FAA)",
           "naturalEventsFull": "Erdbeben (USGS) + Stürme, Brände, Vulkane, Überschwemmungen (NASA EONET)",
@@ -1320,11 +1378,78 @@
           "canadaAlerts": "Provinzielle öffentliche Sicherheitswarnungen von Alberta Emergency Alert, B.C. Evacuation Orders and Alerts und SaskAlert",
           "notamAirspace": "Temporäre Flugbeschränkungen und beschränkter, Gefahren- und verbotener Luftraum aus FAA-NOTAMs, derzeit gültig oder innerhalb von 24 Stunden beginnend",
           "no2Activity": "NO2-Aktivitätsrichtung aus Sentinel-5P für 167 Länder und 32 Industriecluster: das jüngste 56-Tage-Fenster gegenüber denselben Daten der Vorjahre, nach einem Totband von 10 %. Enthält modifizierte Copernicus-Sentinel-Daten.",
-          "reservoirLevels": "Wasserspiegel strategischer Stauseen und Seen aus dem NASA-Satellitenlidar ICESat-2, verglichen mit dem üblichen Stand für den Monat. Die NASA veröffentlicht jeden Überflug etwa zwei Monate nach der Messung."
+          "reservoirLevels": "Wasserspiegel strategischer Stauseen und Seen aus dem NASA-Satellitenlidar ICESat-2, verglichen mit dem üblichen Stand für den Monat. Die NASA veröffentlicht jeden Überflug etwa zwei Monate nach der Messung.",
+          "techAILabs": "Unternehmens-, Universitäts-, Regierungs- und gemeinnützige AI-Forschungslabore",
+          "cyberIncidents": "Organisationen und Länder, bei denen in den letzten 7 Tagen Angriffe gemeldet wurden, positioniert im Land des Opfers. Ein Sprachmodell extrahiert das Opfer aus Nachrichten-Schlagzeilen und deren Zusammenfassungen; jeder Marker verlinkt auf seine Quellen.",
+          "dataCenters": "Alle Rechenzentren, für die wir einen Standort haben. Lila Kreise sind KI-Campus von Epoch AI und CNAS; blaue Punkte stammen von OpenStreetMap-Freiwilligen und dem PNNL 2026-Datensatz (Standorte und IT-Leistung von 451 Research by S&P Global). Größere Kreise bedeuten mehr Leistung (IT-Leistung für kartierte Standorte, Anlagenleistung für KI-Campus); ein KI-Campus ohne gemeldete Leistung wird nach seiner GPU-Anzahl dimensioniert. Die Abdeckung ist nach Land ungleichmäßig."
         },
         "notes": {
           "timeAffects": "Betrifft: Erdbeben, Wetter, Proteste, Ausfälle"
         }
+      },
+      "explainLayer": "Ebene {{layer}} erklären",
+      "timeRange": "Zeitraum",
+      "markerBudget": "{{shown}}/{{total}} Marker",
+      "markerBudgetHint": "Es werden {{shown}} von {{total}} Markern angezeigt – die bedeutendsten und die nächsten zur aktuellen Ansicht. Die Karte begrenzt Marker pro Ebene, um die Interaktivität zu bewahren; verschieben oder zoomen Sie, um weitere anzuzeigen.",
+      "webcamMarker": "Marker",
+      "webcamModeToggle": "Webcam-Markerstil umschalten",
+      "webcamIconMode": "Symbol-Modus",
+      "webcamEmojiMode": "Emoji-Modus",
+      "webcam": {
+        "openOnWindy": "Auf Windy öffnen ↗",
+        "poweredByWindy": "Bereitgestellt von Windy",
+        "previewUnavailable": "Vorschau nicht verfügbar",
+        "loadingPreview": "Vorschau wird geladen…",
+        "loadingList": "Liste wird geladen…",
+        "listFailed": "Webcam-Liste konnte nicht geladen werden",
+        "countLoading_one": "{{value}} Webcam – wird geladen…",
+        "countLoading_other": "{{value}} Webcams – werden geladen…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Luftraum gesperrt",
+          "tfr": "Temporäre Flugbeschränkung",
+          "prohibited": "Sperrgebiet",
+          "restricted": "Beschränktes Gebiet",
+          "danger": "Gefahrenzone",
+          "military": "Militärisches Operationsgebiet",
+          "reserved": "Luftraumreservierung",
+          "overflight": "Überflugbeschränkung"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft über Grund",
+        "anyAltitude": "Beliebige Höhe",
+        "andHigher": "{{from}} und höher",
+        "upTo": "Bis {{to}}",
+        "groundTo": "Boden bis {{to}}",
+        "range": "{{from}} bis {{to}}",
+        "at": "Auf {{at}}",
+        "startsToday": "Beginnt heute um {{time}}",
+        "startsOn": "Beginnt {{date}}, {{time}}",
+        "permanent": "Dauerhaft",
+        "todayAt": "heute um {{time}}",
+        "setTimesUntil": "Zu festgelegten Zeiten bis {{until}}",
+        "until": "Bis {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Verstärkung",
+          "weakening": "Abschwächung",
+          "unchanged": "Unverändert",
+          "pending": "Basislinie ausstehend",
+          "excluded": "Kein Messwert"
+        },
+        "exclusions": {
+          "requestFailed": "Quellanfrage fehlgeschlagen",
+          "baselineBackfillPending": "Nachladen der Basislinie ausstehend",
+          "insufficientValidDays": "Zu wenige gültige Tage",
+          "insufficientBaselineYears": "Zu wenige Basisjahre"
+        },
+        "vsPriorYears": "{{state}} {{change}} vs. Vorjahre",
+        "industrialCluster": "Industriecluster",
+        "country": "Land",
+        "kindLine": "{{kind}} · NO2-Aktivität",
+        "window": "{{start}} bis {{end}} · {{days}} gültige Tage"
       }
     },
     "climate": {
@@ -1354,9 +1479,6 @@
       "sortRelevance": "Relevanz"
     },
     "countryBrief": {
-      "shareStory": "Story teilen",
-      "printPdf": "Drucken / PDF",
-      "exportData": "Daten exportieren",
       "moreActions": "Weitere Aktionen",
       "shareLink": "Link teilen",
       "sources": {
@@ -1388,7 +1510,6 @@
       "vsUsual": "gegenüber üblich",
       "title": "Pentagon-Pizza-Index",
       "tensionsTitle": "Geopolitische Spannungen",
-      "tensionsSource": "Spannungen: World Monitor anhand von GDELT-Ereignissen",
       "insufficientData": "Unzureichende Daten",
       "evidenceStrikes": "Gemeldete Angriffe in 3 Tagen ({{countries}}): {{value}}",
       "evidenceAirports": "Gestörte Flughäfen: {{value}}",
@@ -1401,15 +1522,10 @@
       "evidenceSanctions": "Neue US-Sanktionen diese Woche ({{country}}): {{value}}",
       "evidenceUsual": "(üblich {{value}})",
       "pizzaUnavailable": "Pizzeria-Aktivität nicht verfügbar",
-      "source": "Quelle:",
       "defcon": "DEFCON {{level}}",
       "updated": "Aktualisiert {{timeAgo}}",
       "statusClosed": "GESCHLOSSEN",
       "statusSpike": "ANSTIEG",
-      "statusHigh": "HOCH",
-      "statusElevated": "ERHÖHT",
-      "statusNominal": "NORMAL",
-      "statusQuiet": "RUHIG",
       "justNow": "soeben",
       "minutesAgo": "Vor {{m}}m",
       "hoursAgo": "Vor {{h}}h",
@@ -1643,32 +1759,14 @@
       "shownOfTotal": "{{shown}} von {{total}} Branddatensätzen angezeigt"
     },
     "giving": {
-      "activityIndex": "Aktivitätsindex",
-      "trend": "Trend",
-      "estDailyFlow": "Gesch. Tagesvolumen",
-      "cryptoDaily": "Krypto täglich",
       "tabs": {
         "platforms": "Plattformen",
         "categories": "Kategorien",
-        "crypto": "Krypto",
         "institutional": "Institutionell"
       },
       "platform": "Plattform",
-      "dailyVol": "Tagesvolumen",
-      "velocity": "Geschwindigkeit",
-      "freshness": "Daten",
-      "category": "Kategorie",
-      "share": "Anteil",
-      "trending": "TREND",
-      "dailyInflow": "24h Zufluss",
-      "wallets": "Wallets",
-      "ofTotal": "% des Gesamtbetrags",
-      "topReceivers": "Top-Empfänger",
       "oecdOda": "Offizielle Entwicklungshilfe der Organisation für wirtschaftliche Zusammenarbeit und Entwicklung",
-      "cafIndex": "CAF-Index",
       "candidGrants": "Candid-Zuschüsse",
-      "dataLag": "Datenverzögerung",
-      "infoTooltip": "<strong>Globale Spendenreferenzen</strong> Veröffentlichte Angaben von Plattformen und Institutionen mit Bezugszeitraum und Verifikationsstatus. Annualisierte Zahlen sind Schätzungen, keine Live-Aktivität.",
       "benchmarkTitle": "Globale Spendenreferenzen",
       "benchmarkInfoTooltip": "<strong>Globale Spendenreferenzen</strong> Veröffentlichte Plattform- und Institutionsangaben mit Quellzeiträumen und Verifizierungsstatus. Annualisierte Zahlen sind Schätzungen, keine Live-Aktivität.",
       "status": {
@@ -1714,7 +1812,6 @@
       "latestChange": "Letzte Veränderung",
       "accelerating": "Beschleunigt",
       "inDays": "in {{days}} Tagen",
-      "crossBorderNote": "Operatives Datenportal des Flüchtlingshilfswerks der Vereinten Nationen: Menschen, die in jeder Krise Grenzen überquert haben, aus den neuesten Länderberichten. Situationen überschneiden sich, daher werden sie nicht addiert.",
       "last7And30": "Letzte 7 / 30 Tage",
       "staleReport": "Veralteter Bericht",
       "reported": "Anzahl",
@@ -1748,7 +1845,6 @@
       "noEventsIn7Days": "Keine Ereignisse in 7 Tagen"
     },
     "cii": {
-      "noSignals": "Keine Instabilitätssignale erkannt",
       "infoTooltip": "<strong>Methodik</strong><ul><li><strong>U</strong>nrest: zivile Unruhen und Proteste</li><li><strong>C</strong>Konflikt: bewaffnete Konfliktintensität</li><li><strong>S</strong>Sicherheit: Militärflüge/-schiffe über Gebiet</li><li><strong>I</strong>Informationen: Nachrichtengeschwindigkeit und Fokuspunktkorrelation</li><li>Hotspot-Näherungsschub (strategische Standorte)</li></ul><em>U:C:S:I-Werte zeigen Komponentenbewertungen.</em> Die Fokuspunkterkennung korreliert Nachrichtenentitäten mit Kartensignalen für eine genaue Bewertung.",
       "_methodologyLink_translatorNote": "TRANSLATION TODO (#3725): localize methodologyLink. English value is shipped to every locale as a stop-gap so the methodology link is present in all languages. Safe to translate independently of infoTooltip — the two render as a single tooltip via concatenation in CIIPanel.ts.",
       "methodologyLink": "Umfasst länderspezifische Baseline + Ereignismultiplikator – siehe /docs/methodology/cii-risk-scores für die veröffentlichte Tabelle",
@@ -1818,7 +1914,6 @@
       "divested": "Veräußert",
       "asset": "Anlage",
       "country": "Land",
-      "sector": "Sektor",
       "investment": "Investition",
       "year": "Jahr",
       "noMatch": "Keine Investitionen entsprechen den Filtern",
@@ -1858,8 +1953,7 @@
       "infoTooltip": "<strong>Methodik</strong> Zusammengesetzte Bewertung (0–100), Mischung:<ul><li>50 % Länderinstabilität (Top 5 gewichtet)</li><li>30 % Geografische Konvergenzzonen</li><li>20 % Infrastrukturvorfälle</li></ul>Automatische Aktualisierung alle 5 Minuten.",
       "levels": {
         "high": "Hoch",
-        "medium": "Mittel",
-        "low": "Niedrig"
+        "medium": "Mittel"
       },
       "trend": "Trend",
       "trends": {
@@ -1867,17 +1961,7 @@
         "deEscalating": "Deeskalierend",
         "stable": "Stabil"
       },
-      "insufficientData": "Unzureichende Daten",
-      "unableToAssess": "Risikostufe kann nicht bewertet werden.",
-      "enableDataSources": "Aktivieren Sie Datenquellen, um mit der Überwachung zu beginnen.",
-      "requiredDataSources": "Erforderliche Datenquellen",
-      "optionalSources": "Optionale Quellen",
-      "enableCoreFeeds": "Kern-Feeds aktivieren",
-      "waitingForData": "Warten auf Daten...",
       "refresh": "Aktualisieren",
-      "learningMode": "Lernmodus – noch {{minutes}} Min. bis zuverlässig",
-      "noData": "keine Daten",
-      "enable": "Aktivieren",
       "convergenceMetric": "Konvergenz",
       "topCiiScore": "Höchster Länderinstabilitätswert",
       "infraEvents": "Infra-Ereignisse",
@@ -1949,7 +2033,6 @@
       "frameworkNote": "Gilt nur für clientgenerierte Analysen",
       "loadingServerInsights": "Server-Insights werden geladen...",
       "usingCachedBrief": "Zwischengespeicherter Lagebericht wird verwendet...",
-      "multiPerspectiveAnalysis": "Mehrperspektivenanalyse...",
       "generatingBriefSub": "Lagebericht wird erstellt: {{msg}}",
       "breakingConfirmed": "BREAKING & BESTÄTIGT",
       "multiSource": "Multi-Quellen",
@@ -2028,10 +2111,8 @@
       "closePanel": "Panel schließen",
       "collapsePanel": "Panel minimieren",
       "expandPanel": "Panel erweitern",
-      "addPanel": "Panel hinzufügen"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Kartenbeschriftungen verwenden derzeit Englisch als Ersatz für Vietnamesisch."
+      "addPanel": "Panel hinzufügen",
+      "addPanelsMore": "Panels hinzufügen ({{count}} weitere)"
     },
     "serviceStatus": {
       "checkingServices": "Dienste werden geprüft...",
@@ -2048,31 +2129,6 @@
         "saas": "SaaS"
       },
       "infoTooltip": "<strong>Dienststatus</strong> Echtzeit-Betriebsstatus großer Cloud-Plattformen, Finanzinfrastruktur und kritischer Internetdienste. Quelle: offizielle Statusseiten (AWS, Azure, GCP, Cloudflare, Börsen). Vorfälle können auf breitere Störungsereignisse hindeuten."
-    },
-    "verification": {
-      "title": "Checkliste zur Informationsverifikation",
-      "hint": "Basiert auf dem OSH-Framework von Bellingcat",
-      "verdicts": {
-        "verified": "VERIFIZIERT",
-        "likely": "WAHRSCHEINLICH ECHT",
-        "uncertain": "UNSICHER",
-        "unreliable": "UNZUVERLÄSSIG"
-      },
-      "notesTitle": "Verifikationsnotizen",
-      "noNotes": "Keine Notizen hinzugefügt",
-      "addNotePlaceholder": "Verifikationsnotiz hinzufügen...",
-      "add": "Hinzufügen",
-      "resetChecklist": "Checkliste zurücksetzen",
-      "checks": {
-        "recency": "Aktueller Zeitstempel bestätigt",
-        "geolocation": "Ort verifiziert",
-        "source": "Primärquelle identifiziert",
-        "crossref": "Mit anderen Quellen abgeglichen",
-        "noAi": "Keine Artefakte KI-generierter Inhalte",
-        "noRecrop": "Kein recyceltes/altes Material",
-        "metadata": "Metadaten verifiziert",
-        "context": "Kontext geklärt"
-      }
     },
     "liveNews": {
       "audioUnavailable": "Audio nicht verfügbar",
@@ -2260,7 +2316,6 @@
       "noCarrierData": "Noch keine Airline-Daten.",
       "noTrackingData": "Keine Flugzeug-Verfolgungsdaten.",
       "noNews": "Keine Luftfahrtnachrichten.",
-      "enterRoute": "Route eingeben und nach Preisen suchen.",
       "searchFlights": "Flüge suchen",
       "bestDates": "Beste Termine",
       "enterRouteAndDate": "Route und Datum eingeben um zu suchen",
@@ -2450,7 +2505,6 @@
     },
     "energyComplex": {
       "noData": "Energiedaten vorübergehend nicht verfügbar – wird erneut versucht",
-      "liveTape": "Live-Daten",
       "liveTapeSource": "Marktnotierungen",
       "infoTooltip": "<strong>Energiekomplex</strong> Physische und handelbare Energiesignale an einem Ort:<ul><li><strong>US Energy Information Administration Metriken</strong>: WTI, Brent, US-Produktion und Bestände</li><li><strong>Live Tape</strong>: Handelbare Energiepreise wie Rohöl und Erdgas</li><li><strong>Zweck</strong>: Physische Energiespannungen von breiteren Makro- und Rohstoff-Panels trennen</li></ul>",
       "marketTape": "Marktkurse",
@@ -2608,6 +2662,7 @@
       "infoTooltip": "<strong>Sektor-Heatmap</strong> S&P 500 Sektorenleistung auf einen Blick. Die Farbintensität spiegelt die Größe der täglichen Veränderung wider. Grün = Gewinne, Rot = Verluste."
     },
     "fuelPrices": {
+      "unit": "US-$/l",
       "infoTooltip": "<strong>Kraftstoffpreise</strong> Einzelhandelstankstellen-Preise für Benzin und Diesel in über 30 Ländern, normalisiert auf USD/Liter zum Vergleich. Die Preise stammen aus offiziellen staatlichen Open-Data-Programmen und werden wöchentlich aktualisiert. Billigste und teuerste Länder sind hervorgehoben. Veränderung Woche-für-Woche wird angezeigt, wenn Daten der Vorwoche verfügbar sind.",
       "countries": "Länder",
       "observedStale": "{{date}}, {{days}} Tage alt",
@@ -2667,7 +2722,7 @@
       "tagline": "plus WM Analyst, Alert-Regeln und MCP für Claude",
       "cta": "Upgrade auf Pro →",
       "dismiss": "Ausblenden",
-      "promoBadge": "Black Friday",
+      "promoBadge": "Black Friday verlängert",
       "promoHeadline": "{{savings}}% Rabatt auf Pro im ersten Jahr",
       "promoTagline": "{{perMonth}} pro Monat statt {{monthly}}, jährliche Abrechnung. Jederzeit kündbar. Endet {{date}}.",
       "promoHeadlineYearlyOnly": "{{percent}}% Rabatt auf Pro Yearly im ersten Jahr",
@@ -2819,7 +2874,7 @@
       "footer": {
         "updated": "Aktualisiert {{time}}",
         "dataset": "Datensatz {{date}}",
-        "source": "Quelle: Office of Foreign Assets Control · GAC SEMA"
+        "source": "Quelle: Office of Foreign Assets Control · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} neu",
@@ -3368,6 +3423,74 @@
     "externalNavigation": {
       "blocked": "Ihr Browser hat den neuen Tab blockiert.",
       "openLink": "{{host}} öffnen"
+    },
+    "mediaPerspective": {
+      "tooltip": "Welche Arten von Medien über jede Meldung berichtet haben, welche nicht, und wie Medien aus jedem Land über ein ausgewähltes Land berichtet haben.",
+      "tabStories": "Meldungen",
+      "tabCountries": "Länder",
+      "outletCount": "Medien: {{count}}",
+      "headlineCount": "Schlagzeilen: {{count}}",
+      "groups": {
+        "state": "Staatsnahe Medien",
+        "wire": "Nachrichtenagenturen",
+        "mainstream": "Große Nachrichtenmedien",
+        "official": "Regierung und offizielle Quellen",
+        "specialist": "Fach- und Analysemedien",
+        "other": "Sonstige oder ungeprüfte Medien"
+      },
+      "loadingStories": "Berichterstattung aus den Newsfeeds wird geladen…",
+      "noStories": "Noch keine Meldung wird von 3 oder mehr Medien berichtet.",
+      "storyMethodCluster": "Jede Meldung fasst die Schlagzeilen eines Nachrichtenclusters zusammen. Es erscheinen nur Meldungen, über die 3 oder mehr verschiedene Medien berichtet haben.",
+      "storyMethodGroups": "Die Mediengruppen stammen aus WorldMonitors geprüfter Quellenliste: zuerst die Staatsnähe, dann der Medientyp.",
+      "storyMethodNoCoverage": "„Keine Berichterstattung“ nennt Gruppen, die über andere aktuelle Meldungen berichtet haben, aber nicht über diese.",
+      "storyMethodWording": "„Abweichende Wortwahl“ markiert eine Schlagzeile mit mehreren Wörtern, die kein anderes Medium für dieselbe Meldung verwendet hat. Verglichen werden nur Schlagzeilen in der Hauptsprache der Meldung.",
+      "coveredBy": "Berichtet von",
+      "noCoverageFrom": "Keine Berichterstattung von",
+      "differentWording": "Abweichende Wortwahl",
+      "uniqueWords": "Nur von diesem Medium verwendete Wörter: {{terms}}",
+      "chooseCountryPrompt": "Wählen Sie ein Land, um zu sehen, wie Medien aus jedem Land darüber berichtet haben.",
+      "readingCountry": "Berichterstattung über {{country}} wird gelesen…",
+      "countryUnavailable": "Die Berichterstattung über dieses Land konnte gerade nicht gelesen werden.",
+      "tryAgain": "Erneut versuchen",
+      "countryCovered": "Berichtetes Land",
+      "chooseCountry": "Land wählen",
+      "outletsFrom": "Medien aus",
+      "allCountries": "Alle Länder",
+      "partial": "Einige Feeds wurden nicht geladen. Diese Ansicht ist unvollständig.",
+      "noOutletCovered": "Kein Medium hat in diesem Zeitraum über {{country}} berichtet.",
+      "framingNotLabelled": "Die Darstellung ist noch nicht eingestuft.",
+      "outletCountry": "Land des Mediums: {{country}}",
+      "notRecorded": "Nicht erfasst",
+      "audienceDomestic": "Inländisches Publikum",
+      "audienceInternational": "Internationales Publikum",
+      "audienceUnknown": "Publikum nicht erfasst",
+      "framing": "Darstellung: {{counts}}",
+      "framingFavorable": "Wohlwollend: {{count}}",
+      "framingNeutral": "Sachlich: {{count}}",
+      "framingCritical": "Kritisch: {{count}}",
+      "framingHostile": "Feindselig: {{count}}",
+      "framingUnlabeled": "Nicht eingestuft: {{count}}",
+      "noCoverageFromCountries": "Keine Berichterstattung von Medien aus",
+      "chooseRegionHint": "Wählen Sie, woher die Medien stammen, um zu sehen, aus welchen Ländern keine Berichterstattung kam.",
+      "unattributed": "Schlagzeilen von Medien ohne erfasstes Herkunftsland: {{count}}.",
+      "countryMethodScope": "Schlagzeilen der letzten {{hours}} Stunden, die {{country}} erwähnen, gruppiert nach Herkunftsland des Mediums und dem Publikum, für das es schreibt.",
+      "countryMethodFeeds": "Gelesene Feeds: {{cached}} von {{total}}.",
+      "countryMethodLabels": "Darstellungseinstufung: {{method}}.",
+      "countryMethodNoLabels": "Darstellungseinstufung: noch keine.",
+      "howBuilt": "So entsteht diese Ansicht",
+      "upgrade": "Auf Pro upgraden",
+      "gateDescription": "Die Länderberichterstattung ist Teil von Pro. Sehen Sie, wie Medien aus jedem Land über jedes Land berichtet haben und woher keine Berichterstattung kam.",
+      "noOutletFromRegion": "Kein Medium aus {{region}} hat in diesem Zeitraum über {{country}} berichtet.",
+      "intlOrganisations": "Internationale Organisationen",
+      "checkingPlan": "Ihr Tarif wird geprüft…",
+      "storyMethodSharedWording": "„Gleiche Formulierung“ zeigt fünf oder mehr aufeinanderfolgende Wörter, die Schlagzeilen verschiedener Redaktionen gemeinsam haben. Es ist eine Agenturmeldung, wenn auch Reuters, AP oder AFP die Wörter verwendet haben oder eine Schlagzeile eine dieser Agenturen als Quelle nennt. Eine Übereinstimmung zeigt, dass die Wörter gleich sind, nicht warum.",
+      "sameWording": "Gleiche Formulierung",
+      "sameWordingWire": "Agenturmeldung, Medienorgane: {{count}}",
+      "sameWordingUnrelated": "Nicht verbundene Medienorgane: {{count}}",
+      "audienceDiaspora": "Diaspora-Publikum"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Der Widget-Generator konnte nicht geöffnet werden. Laden Sie die Seite neu und versuchen Sie es erneut."
     }
   },
   "popups": {
@@ -3628,7 +3751,6 @@
     "fatalities": "TODESOPFER",
     "actors": "AKTEURE",
     "near": "Nahe",
-    "moreEvents": "weitere Ereignisse",
     "monitoring": "Überwachung",
     "viewUSGS": "Auf USGS ansehen",
     "viewNRCan": "Auf Earthquakes Canada ansehen",
@@ -3677,7 +3799,11 @@
         "sourceDate": "Veröffentlichungsdatum der Quelle",
         "metadataReviewedAt": "Metadaten geprüft",
         "firstOperationalDate": "Erstinbetriebnahme (Datensatz)",
-        "freshness": "Gespeicherter Datensatzstand. Aktueller Status und technische Daten können abweichen."
+        "freshness": "Gespeicherter Datensatzstand. Aktueller Status und technische Daten können abweichen.",
+        "leadSponsor": "Leitender Sponsor (Sovereign AI Index)",
+        "budget": "Gemeldetes Projektbudget",
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers-Datensatz"
       },
       "status": {
         "existing": "BETRIEBSFÄHIG",
@@ -3691,20 +3817,16 @@
       "sector": "SEKTOR",
       "attribution": "Daten: Epoch AI GPU-Cluster",
       "chips": "Chips",
-      "cluster": {
-        "title": "{{count}} Rechenzentren",
-        "totalChips": "GESAMT-CHIPS",
-        "totalPower": "GESAMTLEISTUNG",
-        "operational": "BETRIEBSFÄHIG",
-        "planned": "GEPLANT",
-        "moreDataCenters": "+ {{count}} weitere Rechenzentren",
-        "sampledSites": "Stichprobenartige Anzeige von {{count}} Standorten."
-      },
       "sectors": {
         "private": "Privat",
         "public": "Öffentlich",
         "publicPrivate": "Öffentlich/Privat"
-      }
+      },
+      "attributionSovereign": "Daten: CNAS Sovereign AI Index",
+      "attributionBoth": "Daten: Epoch AI GPU-Cluster, CNAS Sovereign AI Index",
+      "attributionFrontier": "Daten: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Daten: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100-ÄQUIVALENTE (GESCHÄTZT)"
     },
     "startupHub": {
       "tiers": {
@@ -3878,13 +4000,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI-RANG",
-      "specialties": "SCHWERPUNKTE"
+      "specialties": "SCHWERPUNKTE",
+      "types": {
+        "global": "Weltweites Zentrum",
+        "regional": "Regionales Zentrum",
+        "offshore": "Offshore-Zentrum"
+      }
     },
     "centralBank": {
       "currency": "WÄHRUNG"
     },
     "commodityHub": {
-      "commodities": "ROHSTOFFE"
+      "commodities": "ROHSTOFFE",
+      "types": {
+        "exchange": "Börse",
+        "port": "Hafen",
+        "refinery": "Raffinerie"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Verwandte Ereignisse"
@@ -3939,13 +4071,16 @@
       "unknown": "Unbekannt",
       "critical": "Kritisch",
       "high": "Hoch",
+      "veryHigh": "Sehr hoch",
       "medium": "Mittel",
       "low": "Niedrig",
+      "veryLow": "Sehr niedrig",
       "elevated": "Erhöht",
       "normal": "Normal",
       "spike": "Spitze",
       "watch": "Beobachtung",
-      "stable": "Stabil"
+      "stable": "Stabil",
+      "confirmed": "Bestätigt"
     },
     "statusValues": {
       "active": "Aktiv",
@@ -3977,7 +4112,10 @@
       "operational": "In Betrieb",
       "reduced": "Reduziert",
       "offline": "Außer Betrieb",
-      "disputed": "Umstritten"
+      "disputed": "Umstritten",
+      "flowing": "Fluss aktiv",
+      "cancelled": "Annulliert",
+      "closed": "Geschlossen"
     },
     "aptTactics": {
       "reconnaissance": "Aufklärung",
@@ -4358,6 +4496,53 @@
         "death": "Todesfälle",
         "encounter": "Grenzkontakte"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Eilmeldungen",
+      "high": "Hohe Aktivität",
+      "elevated": "Erhöhte Aktivität",
+      "recent": "Aktuelle Erwähnungen"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "UNTERNEHMEN",
+        "academic": "AKADEMISCH",
+        "government": "REGIERUNG",
+        "nonprofit": "GEMEINNÜTZIG",
+        "industry": "INDUSTRIE",
+        "researchInstitute": "FORSCHUNGSINSTITUT"
+      },
+      "founded": "GEGRÜNDET",
+      "parent": "ÜBERGEORDNET",
+      "focusAreas": "SCHWERPUNKTBEREICHE",
+      "labsCount": "{{count}} LABORE"
+    },
+    "cyberIncident": {
+      "countryTitle": "Gemeldete Cyber-Angriffe in {{country}}",
+      "kinds": {
+        "breach": "Datenleck",
+        "ransomware": "Ransomware",
+        "ddos": "DDoS-Angriff",
+        "intrusion": "Systemeinbruch",
+        "other": "Cyber-Angriff"
+      },
+      "firstReported": "Erstmals gemeldet",
+      "lastReported": "Zuletzt gemeldet",
+      "sources": "Quellen-Schlagzeilen",
+      "countryLevel": "Diesem Marker ist keine einzelne Organisation zugeordnet.",
+      "method": "Ein Sprachmodell hat das Opfer und die Angriffsart aus diesen Schlagzeilen und deren Zusammenfassungen extrahiert. Der Marker wird im Land des Opfers positioniert, nicht unter einer Adresse."
+    },
+    "allDataCenter": {
+      "title": "Rechenzentrum",
+      "unnamed": "Namenloses Rechenzentrum",
+      "operator": "BETREIBER",
+      "country": "LAND",
+      "itPower": "IT-LEISTUNG",
+      "powerSource": "451 Research",
+      "noteOsm": "Kartografiert von OpenStreetMap-Freiwilligen. Die Abdeckung ist nach Land ungleichmäßig, und ein Eintrag hier sagt nichts über den Inhalt aus.",
+      "note451": "Standort aus einem Forschungsdatensatz; hat keinen Namen. Die Abdeckung ist nach Land ungleichmäßig.",
+      "viewOnOsm": "Auf OpenStreetMap anzeigen",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4446,8 +4631,6 @@
     "indexFell": "Instabilitätsindex fiel von {{from}} auf {{to}} ({{change}}). Treiber: {{driver}}",
     "geoAlert": "Geografische Warnung: {{location}}",
     "cascadeAlert": "Infrastruktur-Kaskadenwarnung",
-    "infraAlert": "Infrastrukturwarnung: {{name}}",
-    "countriesAffected": "{{count}} Länder betroffen, höchste Auswirkung: {{impact}}",
     "alert": "Warnung: {{location}}",
     "multipleRegions": "Mehrere Regionen",
     "trending": "\"{{term}}\" im Trend — {{count}} Erwähnungen in {{hours}}h",
@@ -4525,7 +4708,6 @@
     "exportCsv": "CSV exportieren",
     "exportJson": "JSON exportieren",
     "exportData": "Daten exportieren",
-    "exportImage": "Bild exportieren",
     "exportPdf": "PDF exportieren",
     "unrest": "Unruhen",
     "conflict": "Konflikt",
@@ -4548,9 +4730,6 @@
   },
   "preferences": {
     "display": "Anzeige",
-    "intelligence": "Aufklärung",
-    "media": "Medien",
-    "panels": "Panels",
     "dataAndCommunity": "Daten & Community",
     "theme": "Design",
     "themeDesc": "Automatisch folgt Ihrer Systemeinstellung.",
@@ -4608,7 +4787,9 @@
         "lapsed": "Der Pro-Plan des Kontos ist nicht aktiv.",
         "unavailable": "Konnte World Monitor nicht erreichen, um diesen Schlüssel zu überprüfen. Versuchen Sie es später erneut."
       }
-    }
+    },
+    "productAnalytics": "Produktanalysen",
+    "productAnalyticsDesc": "Erfasst Seitenaufrufe und Funktionsnutzung, damit wir sehen können, was funktioniert. Bei angemeldeten Konten enthalten Events Ihre Konto-ID und Plan. Deaktivieren Sie dies, um alle Produktanalysen zu stoppen. Ein angemeldetes Konto behält die Einstellung auf allen Geräten bei."
   },
   "contextMenu": {
     "openCountryBrief": "Länderübersicht öffnen",
@@ -4700,8 +4881,6 @@
     "features": {
       "orefSirens1": "Echtzeitwarnungen bei Raketen- und Lenkflugkörperangriffen auf Israel",
       "orefSirens2": "Sirenenzonenkartierung mit Bedrohungsklassifizierung",
-      "telegramIntel1": "Kuratierte Telegram-Kanäle zur Open-Source-Intelligence",
-      "telegramIntel2": "Konflikts- und geopolitische Updates in Echtzeit",
       "xIntel1": "Kuratierte X-Nachrichtenkonten",
       "xIntel2": "Aktuelle API-Beiträge und Permalinks"
     }
@@ -5094,6 +5273,38 @@
           "2": "Status der Datenaktualität",
           "3": "Länderbrief"
         }
+      },
+      "fires": {
+        "category": "Naturereignisse",
+        "purpose": "Zeigt aktive satellitengestützte Wärmeanomalien und Branddetektionen, um Großbrände, Industrieabfackelungen und konfliktnahe Brände zu erkennen.",
+        "source": "NASA-FIRMS-Satelliten-Wärmedetektionen kombiniert mit kanadischen CWFIS- und BC-Waldbranddaten über den Dienst seed-fire-detections.",
+        "freshness": "Alle 10 Minuten aus NASA FIRMS und Waldbrandbehörden aktualisiert; einzelne Satellitenüberflüge liegen Minuten bis wenige Stunden hinter Echtzeit.",
+        "confidence": "Detektionen mit hoher Strahlungsleistung sind verlässliche Wärmesignale, doch Satelliten unterscheiden ohne Kontext nicht zwischen Waldbränden, Agrarbränden oder Industriefackeln.",
+        "limitations": {
+          "0": "Die Karte begrenzt gerenderte Detektionen auf 500 pro Aktualisierung; bei Kürzung zeigt die Ebenenzeile angezeigt/gesamt.",
+          "1": "Dichte Bewölkung, Rauch oder Lücken zwischen Satellitenüberflügen können aktive Brände verzögern oder verdecken."
+        },
+        "related": {
+          "0": "Ebene Naturereignisse",
+          "1": "Ebene Wetterwarnungen",
+          "2": "Ebene Klimaanomalien"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Cyberlage",
+        "purpose": "Markiert jedes Land, in dem eine Organisation in den letzten 7 Tagen als Angriffsopfer gemeldet wurde: Datenlecks, Ransomware, DDoS-Angriffe und Systemeinbrüche. Eine Markierung kennzeichnet das Opfer, niemals den Angreifer.",
+        "source": "Schlagzeilen aus der World Monitor-Nachrichtenübersicht, klassifiziert als Cyber. Ein Sprachmodell identifiziert das Opfer, sein Land und die Angriffsart; jede Markierung verlinkt die Schlagzeilen, aus denen sie stammt.",
+        "freshness": "Alle 30 Minuten aus der aktuellen Nachrichtenübersicht extrahiert. Ein Vorfall bleibt 7 Tage nach seiner letzten Meldung bestehen.",
+        "confidence": "Gut geeignet, um zu sehen, welche Organisationen und Länder in den Nachrichten als Opfer vorkommen. Ein Bericht wird nur behalten, wenn das benannte Opfer in der Schlagzeile oder ihrer Zusammenfassung erscheint.",
+        "limitations": {
+          "0": "Eine Markierung sitzt im Land des Opfers, versetzt, damit mehrere passen. Ihre Position im Land hat keine Bedeutung.",
+          "1": "Die Abdeckung folgt den Nachrichten-Feeds: Ein Angriff ohne Schlagzeile in der Übersicht wird nicht angezeigt, und eine unbestätigte Behauptung bleibt bis zum Ende ihres Zeitfensters.",
+          "2": "Ein Bericht, der keine Organisation nennt, wird als eine Markierung auf Länderebene angezeigt."
+        },
+        "related": {
+          "0": "Cyber-Bedrohungen-Ebene",
+          "1": "Nachrichten-Panel Cybersicherheit"
+        }
       }
     },
     "fallback": {
@@ -5380,7 +5591,8 @@
       "agoHours": "vor {{count}} Std.",
       "agoDays": "vor {{count}} T.",
       "clear": "Klar",
-      "clouded": "Bewölkung {{pct}}%",
+      "cloudAtPoint": "Wolken am Punkt",
+      "sceneCloud": "Bewölkung der Szene {{pct}}%",
       "tabImage": "Szene",
       "tabChange": "Vergleich",
       "metaAcquired": "Aufgenommen",
@@ -5390,7 +5602,9 @@
       "metaScene": "Wolken der Szene",
       "metaSun": "Sonnenhöhe",
       "showCloudy": "Bewölkte Tage einbeziehen ({{count}})",
-      "eventMark": "Ereignis {{date}}"
+      "eventMark": "Ereignis {{date}}",
+      "reportAnchor": "Verankert an der Erstmeldung · {{date}}",
+      "reportMark": "Erstmeldung {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5524,7 +5738,7 @@
       "change": "Ort ändern",
       "showUtc": "UTC",
       "showLocal": "Ortszeit",
-      "alert": "Warnung vor jedem offenen Überflug über dem Punkt und bei jeder neuen wolkenfreien Aufnahme.",
+      "alert": "Warnung bei Aufnahmefenstern und bestätigten Veränderungen.",
       "alertCta": "Warnung aktivieren · Pro",
       "height": {
         "collapsed": "Panel eingeklappt. Auf halbe Höhe ausklappen",
@@ -5612,7 +5826,7 @@
       "clouded": "Wolken am Punkt · {{pct}}%",
       "cloudShadow": "Schatten am Punkt",
       "spotNotChecked": "Bewölkung am Punkt unbekannt",
-      "sceneCloud": "Szene {{pct}}% Wolkenbedeckung · Punkt unbekannt",
+      "sceneCloud": "Bewölkung der Szene {{pct}}% · Punkt unbekannt",
       "radar": "Radar · unbeeinflusst durch Wolken"
     },
     "tile": {
@@ -5630,17 +5844,29 @@
       "latest": "Neueste Aufnahme",
       "nextPass": "Nächster Überflug",
       "noImage": "Keine aktuelle Aufnahme gefunden",
+      "noGeostationary": "Kein geostationäres Bild rund um diese Warnung",
       "noPass": "Kein Überflug in den nächsten 72 Stunden",
       "openEvidence": "Belege öffnen",
       "compareEvent": "Vorher / nachher",
       "compareEventLocked": "Vorher / nachher · Pro",
+      "compareReport": "Aufnahmen rund um das Meldedatum",
+      "compareReportLocked": "Aufnahmen rund um das Meldedatum · Pro",
       "compareSearching": "Suche Aufnahmen vor und nach dem {{date}}…",
       "compareNoAfter": "Seit dem {{date}} noch keine klare Aufnahme.",
+      "predatesEvent": "Aufgenommen vor Beginn dieses Ereignisses am {{date}}",
       "compareNoAfterWindow": "Keine klare Aufnahme in den {{days}} Tagen nach dem {{date}}.",
       "compareNoBefore": "Keine klare Aufnahme vor dem {{date}} im Archivzeitraum.",
       "compareFailed": "Archivsuche fehlgeschlagen. Erneut versuchen.",
       "imageAlt": "Satellitenansicht von {{source}}",
       "unavailable": "Satellitenbilder konnten nicht geladen werden.",
+      "evidenceWildfires": "Optische und Radar-Brandfläche",
+      "evidenceFloods": "Radar-Wasserausdehnung (durchdringt Wolken)",
+      "evidenceFloodsOptical": "Optische Wasserausdehnung (Radar nicht verfügbar)",
+      "evidenceStorms": "Geostationäres Wetterbild um die Warnzeit",
+      "evidenceVolcanoes": "Optische Asche-, Lava- und Brandfläche",
+      "evidenceVolcanoesRadar": "Radar-Oberflächenänderung (optisch verdeckt)",
+      "evidenceLandslides": "Optische Oberflächenänderung",
+      "evidenceLandslidesRadar": "Radar-Hangveränderung (optisch verdeckt)",
       "fire": {
         "title": "Satellitenerkennung von Bränden",
         "detected": "Erkannt",
@@ -5661,7 +5887,9 @@
         "mosaicNoLayer": "Für diesen Satelliten ist kein tägliches Mosaik verfügbar.",
         "mosaicUnavailable": "Das tägliche Mosaik konnte nicht geladen werden.",
         "mosaicAlt": "Tägliches NASA-GIBS-Mosaik ({{source}}) für {{date}}"
-      }
+      },
+      "startTerminal": "Startterminal",
+      "endTerminal": "Endterminal"
     },
     "site": {
       "heading": "Beobachteter Ort",
@@ -5836,6 +6064,33 @@
           "removeSelf": "Sie können Ihren eigenen Platz nicht entfernen. Kontaktieren Sie den Support, um den Administrator zu ändern.",
           "tooMany": "Laden Sie maximal 10 Personen gleichzeitig ein.",
           "rateLimited": "Sie haben die maximale Anzahl von Einladungen pro Tag versendet. Versuchen Sie es morgen erneut."
+        },
+        "ema": {
+          "heading": "Anmeldung über Claude",
+          "statusOn": "Aktiviert",
+          "statusOff": "Deaktiviert",
+          "turnOn": "Aktivieren",
+          "turnOff": "Deaktivieren",
+          "description": "Mit Enterprise Managed Auth verbinden Mitglieder Ihrer Claude-Organisation World Monitor in Claude ohne separate Anmeldung. Nur von Claude ausgestellte Anmeldungen; Mitglieder erhalten nur Lesezugriff.",
+          "setupGuide": "Einrichtungsanleitung",
+          "tenantId": "Tenant-ID",
+          "copy": "Kopieren",
+          "copied": "Tenant-ID kopiert",
+          "copyFailed": "Tenant-ID konnte nicht kopiert werden",
+          "issuersLabel": "Vertrauenswürdige Claude-Aussteller",
+          "noIssuers": "Noch keine Aussteller. Klicken Sie in der automatischen Verbindungseinrichtung von Claude auf „Connect“ oder fügen Sie hier die Claude-Aussteller-URL ein.",
+          "issuerLabel": "Claude-Aussteller-URL",
+          "add": "Hinzufügen",
+          "added": "Aussteller hinzugefügt",
+          "removed": "Aussteller entfernt",
+          "confirmRemove": "{{issuer}} nicht mehr vertrauen? Mitglieder, die sich damit angemeldet haben, behalten bis zu eine Stunde lang Zugriff.",
+          "confirmTurnOff": "Anmeldung über Claude deaktivieren? Mitglieder, die sich bereits angemeldet haben, behalten bis zu eine Stunde lang Zugriff.",
+          "errors": {
+            "invalid": "Geben Sie eine Claude-Aussteller-URL im Format https://identity.anthropic.com/issuers/<issuer-id> ein.",
+            "limit": "Dieses Konto vertraut bereits dem Maximum von 10 Ausstellern. Entfernen Sie zuerst einen.",
+            "failed": "Anmeldung über Claude konnte nicht aktualisiert werden. Versuchen Sie es erneut.",
+            "loadFailed": "Einstellungen für Anmeldung über Claude konnten nicht geladen werden."
+          }
         }
       },
       "switchYearly": {
@@ -5866,7 +6121,16 @@
         "failedBody": "Wir konnten den Wechsel nicht bestätigen. Prüfen Sie Ihren Plan im Abrechnungsportal, bevor Sie es erneut versuchen, oder schreiben Sie an support@worldmonitor.app.",
         "accountChangedTitle": "Konto geändert",
         "accountChangedBody": "Sie haben nach dieser Preisberechnung das Konto gewechselt. Starten Sie den Wechsel erneut über das Konto, das Sie auf Pro Yearly umstellen möchten.",
-        "unavailable": "Wir können den Preis für den Wechsel gerade nicht berechnen. Versuchen Sie es in ein paar Minuten erneut oder schreiben Sie an support@worldmonitor.app."
+        "unavailable": "Wir können den Preis für den Wechsel gerade nicht berechnen. Versuchen Sie es in ein paar Minuten erneut oder schreiben Sie an support@worldmonitor.app.",
+        "declinedTitle": "Zahlung abgelehnt",
+        "declinedBody": "Ihre Zahlung wurde abgelehnt und Ihr Plan hat sich nicht geändert. Aktualisieren Sie Ihre Zahlungsmethode im Abrechnungsportal und versuchen Sie es erneut."
+      },
+      "dataExport": {
+        "heading": "Ihre Daten",
+        "desc": "Laden Sie eine JSON-Kopie der Daten herunter, die dieses Konto speichert: Profil, Einstellungen, Benachrichtigungen, Schlüssel (ohne Geheimnisse), Abrechnungsunterlagen und E-Mail-Verlauf.",
+        "button": "Meine Daten herunterladen",
+        "preparing": "Download wird vorbereitet …",
+        "failed": "Download fehlgeschlagen. Versuchen Sie es erneut, oder kontaktieren Sie den Support von Ihrer Konto-E-Mail aus."
       }
     },
     "keywords": {

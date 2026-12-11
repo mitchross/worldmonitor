@@ -10,30 +10,9 @@ import { buildEiaOilTransitBaselines } from './chokepoint-eia-baselines.mjs';
 
 export const CHOKEPOINT_PAGE_CONTENT_PATH = 'scripts/chokepoint-page-content.mjs';
 
-// The four terms of the published disruption score, in formula order, named
-// once so no surface has to restate them. Every label must say enough for a
-// reader to map it onto a metric we publish: an anomaly bonus named without its
-// source is what left a war-zone score of 70 unreconstructable from the page
-// showing it (#7614). The hub FAQ renders from this list; the methodology page,
-// the blog explainer and the detail-page score driver are held to it by
-// tests/crawlable-corpus.test.mjs, which also reds when the server-side score
-// assembly grows a term no label here accounts for.
-export const CHOKEPOINT_SCORE_INPUTS = Object.freeze([
-  { id: 'threat', label: 'a baseline geopolitical threat weight' },
-  { id: 'warnings', label: 'active NGA navigational warnings' },
-  { id: 'ais', label: 'AIS congestion severity' },
-  { id: 'anomaly', label: 'a transit anomaly bonus when PortWatch daily transits drop sharply under high-threat conditions' },
-]);
-
-// Metrics a chokepoint page displays that never move the score, published
-// beside the inputs so a reader cannot infer that a visible number fed the
-// badge. Note the split inside PortWatch: the anomaly bonus reads its daily
-// transit history, while the week-over-week figure is presentation only.
-export const CHOKEPOINT_SCORE_CONTEXT_ONLY = Object.freeze([
-  'AIS event counts',
-  'relay transit counts',
-  'PortWatch week-over-week movement',
-]);
+// The score inputs live in the middleware-safe hub module so the live hub FAQ
+// can restate them at request time; re-exported here for existing importers.
+export { CHOKEPOINT_SCORE_CONTEXT_ONLY, CHOKEPOINT_SCORE_INPUTS } from './chokepoint-hub-live.mjs';
 
 // Committed observation dates for Dataset temporalCoverage and <time datetime>
 // stamps. Docker corpus builds exclude `.git`, so gitFileLastmod() is null
@@ -154,6 +133,13 @@ export const CHOKEPOINT_CONTENT = {
     // carry the ship-count question the live reading also answers. With the
     // open question in all three, search returned other sites for "how many
     // ships are passing through Hormuz compared with normal" and never this page.
+    // answerHead states the reading itself in both: the traffic band, ships per
+    // day as a share of normal, the PortWatch day and the disruption score
+    // (chokepointAnswerHead). The engines that cited other Hormuz pages first
+    // in the 2026-11-26 audit all had the answer in the title. The static pair
+    // below stands in when the reading has no year-earlier share. "Normal" is
+    // the year-earlier level, which only Hormuz can call normal.
+    answerHead: true,
     metaTitle: 'Strait of Hormuz Ships per Day vs Normal | World Monitor',
     metaDescription:
       'How many ships cross the Strait of Hormuz today? IMF PortWatch daily transits against the year-earlier normal, a live disruption score and navigation warnings.',

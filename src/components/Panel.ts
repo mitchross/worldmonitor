@@ -1,4 +1,5 @@
 import { isDesktopRuntime } from '../services/runtime';
+import { isFirstDataReported, reportFirstData } from '@/bootstrap/first-data-mark';
 import { invokeTauri } from '../services/tauri-bridge';
 import { t } from '../services/i18n';
 import { type DomChild, h, replaceChildren, safeHtml as sanitizeHtmlFragment, setTrustedHtml, trustedHtml, type TrustedHtml } from '../utils/dom-utils';
@@ -7,9 +8,14 @@ import { trackGateHit, trackLayoutCustomized, trackPanelGateClick } from '@/serv
 import { getAiFlowSettings } from '@/services/ai-flow-settings';
 import { getSecretState } from '@/services/runtime-config';
 import { PanelGateReason } from '@/services/panel-gating';
+import { getPanelNaturalFootprint } from '@/config/panel-footprints';
 import { lockSvg, upgradeSvg } from '@/components/gate-icons';
 import { dataFreshness, type PanelFreshnessSummary } from '@/services/data-freshness';
 import { formatPanelFreshnessDisplay } from '@/services/panel-freshness-display';
+import {
+  createRegisteredPanelBeatSoftWall,
+  type PanelBeatSoftWallHandle,
+} from '@/components/panel-beat-soft-wall-registry';
 import type { ResolvedScope } from '@/services/tab-focus';
 import {
   clearPanelColSpan,
@@ -226,6 +232,7 @@ export class Panel {
   private viewportObserverRegistered = false;
   private connectedCallbacks: Array<() => void> = [];
   private connectedFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+  private beatSoftWall: PanelBeatSoftWallHandle | null = null;
   private destroyed = false;
 
   /** The built-in row span from PanelOptions, kept for applySharedSize. */
@@ -233,8 +240,16 @@ export class Panel {
 
   constructor(options: PanelOptions) {
     this.panelId = options.id;
+    const naturalFootprint = getPanelNaturalFootprint(options.id);
+    const classParts = [
+      'panel',
+      ...(options.className ? options.className.split(/\s+/).filter(Boolean) : []),
+    ];
+    if (naturalFootprint?.className && !classParts.includes(naturalFootprint.className)) {
+      classParts.push(naturalFootprint.className);
+    }
     this.element = document.createElement('div');
-    this.element.className = `panel ${options.className || ''}`;
+    this.element.className = classParts.join(' ');
     this.element.dataset.panel = options.id;
 
     this.header = document.createElement('div');
@@ -342,6 +357,21 @@ export class Panel {
     this.element.appendChild(this.header);
     this.element.appendChild(this.content);
 
+    this.beatSoftWall = createRegisteredPanelBeatSoftWall({
+      panelId: this.panelId,
+      contentEl: this.content,
+      isPanelSuppressed: () =>
+        this._locked ||
+        this._collapsed ||
+        Boolean(this.element.hidden) ||
+        this.element.classList.contains('hidden') ||
+        this.element.classList.contains('mobile-cat-hidden'),
+      onRestoreFocus: () => this.content.focus(),
+    });
+    if (this.beatSoftWall) {
+      this.element.appendChild(this.beatSoftWall.element);
+    }
+
     if (this._collapseBtn && loadPanelCollapsed()[this.panelId]) {
       this._applyCollapsed(this._collapseBtn, true);
     }
@@ -367,9 +397,10 @@ export class Panel {
     this.setupColResizeHandlers();
 
     // Apply default row span (before restore, so saved preferences win)
-    this.defaultRowSpan = options.defaultRowSpan && options.defaultRowSpan > 1 ? options.defaultRowSpan : null;
-    if (options.defaultRowSpan && options.defaultRowSpan > 1) {
-      this.element.classList.add(`span-${options.defaultRowSpan}`);
+    const defaultRowSpan = options.defaultRowSpan ?? naturalFootprint?.rowSpan;
+    this.defaultRowSpan = defaultRowSpan && defaultRowSpan > 1 ? defaultRowSpan : null;
+    if (defaultRowSpan && defaultRowSpan > 1) {
+      this.element.classList.add(`span-${defaultRowSpan}`);
     }
 
     // Restore saved span (overrides default)
@@ -415,6 +446,12 @@ export class Panel {
     }
 
     const tryReconcile = (remaining: number) => {
+      // A frame can still arrive after destroy() when it could not be
+      // cancelled (a test's requestAnimationFrame stub, for one).
+      if (this.destroyed) {
+        this.colSpanReconcileRaf = null;
+        return;
+      }
       if (!this.element.isConnected || !this.element.parentElement || !isPanelGridColumnCountReady(this.element)) {
         if (remaining <= 0) {
           this.colSpanReconcileRaf = null;
@@ -845,6 +882,23 @@ export class Panel {
     this.statusBadgeEl.style.display = 'inline-flex';
   }
 
+  /**
+   * Call once real fetched content is written (from a `setSafeContent`
+   * callback, so a debounced write counts when it lands). Feeds the
+   * `wm:first-data` north-star timing; only the first on-screen report per
+   * page counts. Never call it for loading, empty, error or locked states.
+   * `pickDataElement` returns the element that shows the data (default: the
+   * content's first element); it runs only while the page has not reported
+   * yet. A loading, error or locked state that replaces that element before
+   * it paints cancels the report.
+   */
+  protected reportDataPainted(pickDataElement: () => Element | null = () => this.content.firstElementChild): void {
+    if (this._locked || isFirstDataReported()) return;
+    const dataElement = pickDataElement();
+    if (!dataElement) return;
+    reportFirstData(this.panelId, () => (this._locked || !this.content.contains(dataElement) ? null : dataElement));
+  }
+
   protected clearDataBadge(): void {
     if (!this.statusBadgeEl) return;
     this.statusBadgeEl.style.display = 'none';
@@ -886,6 +940,7 @@ export class Panel {
     btn.setAttribute('aria-expanded', String(!collapsed));
     btn.setAttribute('aria-label', label);
     btn.title = label;
+    this.beatSoftWall?.refresh();
   }
 
   /** True when this panel exposes the same collapse control a person uses. */
@@ -901,15 +956,25 @@ export class Panel {
    * Apply collapse/expand through the visible control path and persist it.
    * Persist first so a quota/private-mode failure leaves the live DOM unchanged.
    */
-  public setCollapsed(collapsed: boolean): { ok: boolean; persisted: boolean } {
+  public setCollapsed(
+    collapsed: boolean,
+    options: { persist?: boolean } = {},
+  ): { ok: boolean; persisted: boolean } {
     if (!this._collapseBtn) return { ok: false, persisted: true };
-    if (this._collapsed === collapsed) return { ok: true, persisted: true };
-    if (!savePanelCollapsed(this.panelId, collapsed)) {
+    const shouldPersist = options.persist !== false;
+    const stateChanged = this._collapsed !== collapsed;
+    const needsPersist = shouldPersist && (stateChanged || Boolean(loadPanelCollapsed()[this.panelId]) !== collapsed);
+    if (!stateChanged && !needsPersist) {
+      return { ok: true, persisted: shouldPersist };
+    }
+    if (needsPersist && !savePanelCollapsed(this.panelId, collapsed)) {
       return { ok: false, persisted: false };
     }
-    this._applyCollapsed(this._collapseBtn, collapsed);
-    this.onCollapsedChange(collapsed);
-    return { ok: true, persisted: true };
+    if (stateChanged) {
+      this._applyCollapsed(this._collapseBtn, collapsed);
+      this.onCollapsedChange(collapsed);
+    }
+    return { ok: true, persisted: shouldPersist };
   }
 
   /**
@@ -1213,6 +1278,7 @@ export class Panel {
     this.stopGateViewObserver();
     this._lastGateReason = null;
     this._locked = true;
+    this.beatSoftWall?.refresh();
     this.clearRetryCountdown();
     this._snapshotContentForRestore();
 
@@ -1321,6 +1387,7 @@ export class Panel {
     // class set, _savedContent populated) on the acknowledged-impossible
     // NONE-reason path. PR #3814 review (Greptile P2).
     this._locked = true;
+    this.beatSoftWall?.refresh();
     this.clearRetryCountdown();
     this._snapshotContentForRestore();
 
@@ -1372,6 +1439,7 @@ export class Panel {
     this._locked = false;
     this._lastGateReason = null;
     this.element.classList.remove('panel-is-locked');
+    this.beatSoftWall?.refresh();
     // Re-show hidden elements
     for (let child = this.header.nextElementSibling; child && child !== this.content; child = child.nextElementSibling) {
       (child as HTMLElement).style.display = '';
@@ -1693,10 +1761,12 @@ export class Panel {
 
   public show(): void {
     this.element.classList.remove('hidden');
+    this.beatSoftWall?.refresh();
   }
 
   public hide(): void {
     this.element.classList.add('hidden');
+    this.beatSoftWall?.refresh();
   }
 
   public toggle(visible: boolean): void {
@@ -1875,6 +1945,10 @@ export class Panel {
     this.abortController.abort();
     this.clearRetryCountdown();
     this.unobserveViewport();
+    if (this.beatSoftWall) {
+      this.beatSoftWall.destroy();
+      this.beatSoftWall = null;
+    }
     if (this.connectedFallbackTimer !== null) {
       clearTimeout(this.connectedFallbackTimer);
       this.connectedFallbackTimer = null;

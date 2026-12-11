@@ -18,6 +18,7 @@ import {
   peekStandaloneIdempotency,
 } from './_idempotency.js';
 import { validateBearerToken } from '../server/auth-session';
+import { PLAN_CHANGE_REFUSAL_KINDS } from '../shared/plan-change-refusals';
 
 const CONVEX_SITE_URL =
   process.env.CONVEX_SITE_URL ??
@@ -40,19 +41,9 @@ export const PLAN_CHANGE_RATE_LIMIT = {
 } as const;
 
 /** Refusals the client turns into copy; everything else is a generic failure. */
-const PASSTHROUGH_ERRORS = new Set([
-  'NO_UPGRADEABLE_PRO',
-  'ALREADY_PRO_BUSINESS',
-  'PRO_CANCEL_SCHEDULED',
-  'UPGRADE_IN_PROGRESS',
-  'UPGRADE_RATE_LIMITED',
-  'ACCOUNT_DELETION_IN_PROGRESS',
+const PASSTHROUGH_ERRORS = new Set<string>([
+  ...PLAN_CHANGE_REFUSAL_KINDS,
   'DODO_PLAN_CHANGE_ERROR',
-  'ALREADY_PRO_ANNUAL',
-  'PROMO_ENDED',
-  'PROMO_CODE_REJECTED',
-  'CHARGE_CHANGED',
-  'ALREADY_API_PLAN',
 ]);
 
 type EdgeCtx = { waitUntil: (p: Promise<unknown>) => void };
@@ -175,10 +166,16 @@ export function createPlanChangeHandler(route: PlanChangeRoute) {
       if (!resp.ok) {
         // A Convex deployment without this route answers 404: a generic
         // failure, so nothing is retried elsewhere.
-        const code = typeof data.error === 'string' && PASSTHROUGH_ERRORS.has(data.error)
-          ? data.error
-          : 'Upgrade unavailable';
+        const isPassthrough = typeof data.error === 'string' && PASSTHROUGH_ERRORS.has(data.error);
+        const code = isPassthrough ? (data.error as string) : 'Upgrade unavailable';
         console.error(`[${route.routeName}] Relay error:`, resp.status, data);
+        if (resp.status !== 409 && !isPassthrough) {
+          captureSilentError(new Error(`${route.routeName} relay returned HTTP ${resp.status}`), {
+            tags: { route: `api/${route.routeName}`, step: 'relay-http', httpStatus: String(resp.status) },
+            fingerprint: [`api/${route.routeName}`, 'relay-http', 'error'],
+            ctx,
+          });
+        }
         const status = resp.status === 409 ? 409 : 502;
         return completeStandaloneIdempotency(idempotency, json({ error: code }, status, cors));
       }

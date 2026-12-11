@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   BLACK_FRIDAY_APP_LABELS,
   BLACK_FRIDAY_COPY,
+  BLACK_FRIDAY_FEATURES_BY_VERSION,
   BLACK_FRIDAY_LOCALES,
   BLACK_FRIDAY_OFFER,
   BLACK_FRIDAY_PHYSICAL_ADDRESS,
@@ -63,6 +64,11 @@ function visibleText(html: string): string {
     .replace(/&#39;/g, "'");
 }
 
+/** Visible text as `visibleText` leaves it: whitespace collapsed. */
+function escapeVisible(text: string): string {
+  return text.replace(/\s+/g, " ");
+}
+
 function copyStrings(copy: BlackFridayLocaleCopy): Record<string, string> {
   const flat: Record<string, string> = {};
   for (const [key, value] of Object.entries(copy)) {
@@ -70,6 +76,10 @@ function copyStrings(copy: BlackFridayLocaleCopy): Record<string, string> {
   }
   copy.steps.forEach((step, index) => {
     flat[`steps.${index}`] = step;
+  });
+  copy.features.forEach((feature, index) => {
+    flat[`features.${index}.title`] = feature.title;
+    flat[`features.${index}.body`] = feature.body;
   });
   for (const version of BLACK_FRIDAY_VERSIONS) {
     for (const [key, value] of Object.entries(copy.versions[version])) flat[`${version}.${key}`] = value;
@@ -120,7 +130,9 @@ describe("the offer the copy states matches the promo config", () => {
 
   // Skips itself once the campaign is retired (ACTIVE_PROMO = null or a new one).
   test.runIf(ACTIVE_PROMO?.id === BLACK_FRIDAY_OFFER.campaignId)("the running promotion is this offer", () => {
-    expect(ACTIVE_PROMO?.endsAtMs).toBe(BLACK_FRIDAY_OFFER.endsAtMs);
+    // The site/checkout offer was extended through 6 Dec with no extra email send;
+    // the sent email copy stays pinned to its original 4 Dec deadline.
+    expect(ACTIVE_PROMO!.endsAtMs).toBeGreaterThanOrEqual(BLACK_FRIDAY_OFFER.endsAtMs);
     expect(ACTIVE_PROMO?.percentOff).toBe(60);
     expect(ACTIVE_PROMO?.planKey).toBe("pro_annual");
     expect(ACTIVE_PROMO?.monthlyPlanKey).toBe("pro_monthly");
@@ -223,6 +235,51 @@ describe.each(CASES)("%s in %s", (version, locale) => {
     ]);
     expect(images[0]?.[0]).toMatch(/width="32" height="32" alt=""/);
     for (const table of email.html.match(/<table[^>]*>/g) ?? []) expect(table).toContain('role="presentation"');
+  });
+
+  test("lists what shipped where it should, as a letter signed by Elie for buyers", () => {
+    const copy = BLACK_FRIDAY_COPY[locale];
+    const html = visibleText(email.html).replace(/\s+/g, " ");
+    // Written out, not read from the module, so dropping or reordering an item fails here.
+    const EXPECTED: Record<BlackFridayVersion, number[]> = {
+      "new-buyer": [0, 1, 2, 3, 4, 5],
+      lapsed: [0, 1, 2, 3, 4, 5],
+      "monthly-switch": [],
+      "last-day": [0, 2, 3],
+      "last-day-switch": [],
+    };
+    const listed = EXPECTED[version];
+    expect(BLACK_FRIDAY_FEATURES_BY_VERSION[version]).toEqual(listed);
+    // The rendered order follows the list.
+    const positions = listed.map((index) => email.text.indexOf(copy.features[index]!.title));
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    for (const [index, feature] of copy.features.entries()) {
+      const expected = listed.includes(index);
+      for (const part of [feature.title, feature.body]) {
+        expect(html.includes(escapeVisible(part)), `${index} in html`).toBe(expected);
+        expect(email.text.includes(part), `${index} in text`).toBe(expected);
+      }
+    }
+    if (isSwitchVersion(version)) {
+      expect(listed).toEqual([]);
+      expect(email.text).toContain(copy.reply);
+      expect(email.text).not.toContain(copy.replyLetter);
+    } else {
+      expect(listed.length).toBeGreaterThanOrEqual(3);
+      expect(email.text).toContain(copy.replyLetter);
+      expect(email.text).toMatch(/\nElie\n/);
+      expect(html).toContain(escapeVisible(copy.featuresTitle.toLocaleUpperCase(locale)));
+    }
+    const letter = version === "new-buyer" || version === "lapsed";
+    expect(email.text.includes(copy.greeting)).toBe(letter);
+    // The letter leads with the greeting, then the list, then the offer.
+    if (letter) {
+      const greeting = email.text.indexOf(copy.greeting);
+      const firstItem = email.text.indexOf(copy.features[0].title);
+      const offer = email.text.indexOf(copy.versions[version].intro);
+      expect(greeting).toBeLessThan(firstItem);
+      expect(firstItem).toBeLessThan(offer);
+    }
   });
 
   test("the switch versions describe the in-place change; the others do not", () => {

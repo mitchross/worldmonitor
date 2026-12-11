@@ -28,7 +28,6 @@ export class InternetDisruptionsPanel extends Panel {
       title: t('panels.internetDisruptions'),
       showCount: true,
       trackActivity: true,
-      defaultRowSpan: 2,
       infoTooltip: t('components.internetDisruptions.infoTooltip'),
     });
     this.scopeFilter = new PanelScopeFilter({ content: this.content, onChange: () => this.render() });
@@ -114,10 +113,10 @@ export class InternetDisruptionsPanel extends Panel {
       ddos: t('panels.internetDisruptionsTabs.ddos'),
       anomalies: t('panels.internetDisruptionsTabs.anomalies'),
     };
-    return h('div', { className: 'id-tabs' },
+    return h('div', { className: 'panel-tabs id-tabs' },
       ...(['outages', 'ddos', 'anomalies'] as Tab[]).map(tab =>
         h('button', {
-          className: `id-tab-btn${this.tab === tab ? ' active' : ''}`,
+          className: `panel-tab id-tab-btn${this.tab === tab ? ' active' : ''}`,
           dataset: { tab },
         },
           labels[tab],
@@ -145,7 +144,7 @@ export class InternetDisruptionsPanel extends Panel {
   }
 
   private buildOutageRow(o: InternetOutage, row?: ScopeRow<InternetOutage>): HTMLElement {
-    const severityColor = o.severity === 'total' ? '#ff2020' : o.severity === 'major' ? '#ff8800' : '#ffcc00';
+    const severityColor = o.severity === 'total' ? 'var(--semantic-critical)' : o.severity === 'major' ? 'var(--semantic-high)' : 'var(--semantic-elevated)';
     const badge = o.severity === 'total' ? 'NATIONWIDE' : o.severity === 'major' ? 'REGIONAL' : 'PARTIAL';
     const ongoing = !o.endDate;
     return h('div', { className: 'id-row' },
@@ -167,7 +166,9 @@ export class InternetDisruptionsPanel extends Panel {
   // ── Tab: DDoS ─────────────────────────────────────────────────────────────
 
   private buildDdos(): HTMLElement {
-    if (!this.ddos || (!this.ddos.protocol.length && !this.ddos.vector.length)) {
+    const l3Targets = this.ddos?.topTargetLocations ?? [];
+    const l7Targets = this.ddos?.topLayer7TargetLocations ?? [];
+    if (!this.ddos || (!this.ddos.protocol.length && !this.ddos.vector.length && !l3Targets.length && !l7Targets.length)) {
       return h('div', { className: 'id-empty' }, t('components.internetDisruptions.noDdos'));
     }
     const d = this.ddos;
@@ -188,15 +189,24 @@ export class InternetDisruptionsPanel extends Panel {
       d.vector.length > 0
         ? h('div', { className: 'id-section' },
             h('div', { className: 'id-section-title' }, t('components.internetDisruptions.byVector')),
-            ...d.vector.map(e => this.buildBar(e.label, e.percentage, '#ff4400')),
+            ...d.vector.map(e => this.buildBar(e.label, e.percentage, 'var(--semantic-high)')),
           )
         : false,
 
-      d.topTargetLocations.length > 0
-        ? h('div', { className: 'id-section' },
-            h('div', { className: 'id-section-title' }, t('components.internetDisruptions.topTargets')),
-            ...d.topTargetLocations.slice(0, 8).map(loc =>
-              this.buildBar(loc.countryName || loc.countryCode, loc.percentage, '#cc0044'),
+      l3Targets.length > 0
+        ? h('div', { className: 'id-section', dataset: { ddosLayer: 'l3' } },
+            h('div', { className: 'id-section-title' }, `${t('components.internetDisruptions.topTargets')} (L3/L4)`),
+            ...l3Targets.slice(0, 8).map(loc =>
+              this.buildBar(loc.countryName || loc.countryCode, loc.percentage, 'var(--semantic-critical)'),
+            ),
+          )
+        : false,
+
+      l7Targets.length > 0
+        ? h('div', { className: 'id-section', dataset: { ddosLayer: 'l7' } },
+            h('div', { className: 'id-section-title' }, `${t('components.internetDisruptions.topTargets')} (L7)`),
+            ...l7Targets.slice(0, 8).map(loc =>
+              this.buildBar(loc.countryName || loc.countryCode, loc.percentage, 'var(--semantic-elevated)'),
             ),
           )
         : false,

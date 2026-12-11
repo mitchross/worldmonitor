@@ -26,14 +26,19 @@ import {
   resolvePremiumCallerIdentity,
 } from '../../../_shared/premium-check';
 import {
+  markLlmProviderAccepted,
   markRetryableResponse,
   markUnservedLlmResponse,
   setResponseHeader,
 } from '../../../_shared/response-headers';
-import { callLlm, isDefaultChainProvider, resolveProviderChain, stripThinkingTags } from '../../../_shared/llm';
+import { callLlm, isDefaultChainProvider, isLengthLimitedCompletion, resolveProviderChain, stripThinkingTags } from '../../../_shared/llm';
 import { aiRoutingCacheSuffix, resolveAiRouting, toLlmRoutingPolicy } from '../../../_shared/ai-routing-policy';
 import { buildLlmCallEvent, deliverUsageEvents } from '../../../_shared/usage';
 import { isFreeAlertTranslation } from '../../../../src/utils/free-translation';
+
+// Output budget for every mode. A reply that reaches it is refused, not
+// served: it stopped mid-sentence and would be cached as complete (#11589).
+const SUMMARY_MAX_TOKENS = 100;
 
 // Best-effort llm_call telemetry (#4895). This handler bypasses callLlm (the
 // client picks the provider), so it emits its own events.
@@ -54,7 +59,7 @@ async function emitSummarizeLlmEvent(p: {
       tokensPrompt: p.usage?.prompt_tokens ?? 0,
       tokensCompletion: p.usage?.completion_tokens ?? 0,
       promptChars: p.promptChars,
-      maxTokens: 100,
+      maxTokens: SUMMARY_MAX_TOKENS,
       fallbackIndex: 0,
       reason: p.reason,
     })]);
@@ -94,7 +99,7 @@ export const MAX_TRANSLATE_INPUT_LEN = 500;
 
 // A translation is about as long as its source. An answer far longer than any
 // translation of the input is the model doing something else; it is neither
-// served nor cached. max_tokens (100) bounds the absolute size regardless.
+// served nor cached. A reply that reaches max_tokens is refused as cut off.
 export function maxTranslateOutputChars(inputChars: number): number {
   return inputChars * 4 + 120;
 }
@@ -220,8 +225,9 @@ export async function summarizeArticle(
     && provider === 'ollama';
   // Every empty-summary envelope below (denied, skipped, rejected, failed)
   // serves no LLM output; the gateway reserved a daily-quota slot for this
-  // call and releases it on this marker. The served and cached paths do not
-  // go through here and stay charged.
+  // call and releases it on this marker, unless a provider already billed the
+  // reply (markLlmProviderAccepted). The served and cached paths do not go
+  // through here and stay charged.
   const unserved = (payload: SummarizeArticleResponse): SummarizeArticleResponse => {
     markUnservedLlmResponse(ctx.request);
     return payload;
@@ -529,11 +535,13 @@ export async function summarizeArticle(
               { role: 'system', content: effectiveSystemPrompt },
               { role: 'user', content: userPrompt },
             ],
-            maxTokens: 100,
+            maxTokens: SUMMARY_MAX_TOKENS,
             timeoutMs: 25_000,
             routingPolicy: llmRoutingPolicy,
             stage: 'summarize-article',
             validate: (text) => !rejectsSummary(cleanAnswer(text)),
+            retryOnLengthLimit: true,
+            onProviderAccepted: () => markLlmProviderAccepted(ctx.request),
           });
           return result
             ? { summary: cleanAnswer(result.content), model: result.model, tokens: result.tokens, provider: result.provider }
@@ -552,7 +560,7 @@ export async function summarizeArticle(
               { role: 'user', content: userPrompt },
             ],
             temperature: 0.3,
-            max_tokens: 100,
+            max_tokens: SUMMARY_MAX_TOKENS,
             top_p: 0.9,
             ...extraBody,
           }),
@@ -571,6 +579,9 @@ export async function summarizeArticle(
         // below is an application-level concern and must not preserve a stale
         // model-rejection streak.
         recordModelSuccess(apiUrl, model);
+        // The provider has billed this reply. Rejecting it below still returns
+        // an unserved envelope, but the gateway keeps the quota slot charged.
+        markLlmProviderAccepted(ctx.request);
 
         const data = await response.json() as any;
         const tokens = (data.usage?.total_tokens as number) || 0;
@@ -578,6 +589,15 @@ export async function summarizeArticle(
         const message = data.choices?.[0]?.message;
         const rawText = typeof message?.content === 'string' ? message.content.trim() : '';
         const rawContent = cleanAnswer(stripThinkingTags(rawText));
+
+        // A reply that stopped at the token limit reads like a finished one
+        // and would be cached for every caller with the same headlines.
+        const finishReason = typeof data.choices?.[0]?.finish_reason === 'string' ? data.choices[0].finish_reason : null;
+        if (isLengthLimitedCompletion(finishReason, usage?.completion_tokens ?? 0, SUMMARY_MAX_TOKENS)) {
+          console.warn(`[SummarizeArticle:${provider}] Reply stopped at the token limit, rejecting`);
+          await emitSummarizeLlmEvent({ provider, model, mode, ok: false, durationMs: Date.now() - llmStartMs, promptChars: llmPromptChars, usage, reason: 'length' });
+          return null;
+        }
 
         if (['brief', 'analysis', 'article'].includes(mode) && rawContent.length < 20) {
           console.warn(`[SummarizeArticle:${provider}] Output too short after stripping (${rawContent.length} chars), rejecting`);

@@ -1,4 +1,8 @@
-import { CANONICAL_FEEDS, INTEL_SOURCES, SOURCE_REGION_MAP } from '@/config/feeds';
+import {
+  CANONICAL_FEEDS_META as CANONICAL_FEEDS,
+  INTEL_SOURCES_META as INTEL_SOURCES,
+  SOURCE_REGION_MAP,
+} from '@/config/feeds-meta';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { openExternalUrl } from '@/services/external-navigation';
 import { THEATER_PRESETS, getTheaterPreset, getTheaterPresetEnableList, resolveTheaterPresetSources, type TheaterPreset } from '@/config/theater-presets';
@@ -57,6 +61,7 @@ import { renderNotificationsSettings } from '@/services/notifications-settings';
 import { getAuthState, subscribeAuthState } from '@/services/auth-state';
 import { isClerkAuthEnabled, signOut } from '@/services/clerk';
 import { requestOwnAccountDeletion } from '@/services/account-deletion';
+import { downloadOwnAccountExport } from '@/services/account-export';
 import { track, trackAgentConnect, trackApiAction } from '@/services/analytics';
 import {
   getEntitlementState,
@@ -88,7 +93,7 @@ import {
   type SelfHostKeyWriteResult,
 } from '@/services/self-host-key';
 import { hasDesktopKeyAccess } from '../../shared/desktop-key-access.js';
-import { createEmbedKey, listEmbedKeys, revokeEmbedKey, type EmbedKeyInfo } from '@/services/embed-keys';
+import { createEmbedKey, listEmbedKeys, parseEmbedAllowedOrigins, revokeEmbedKey, type EmbedKeyInfo } from '@/services/embed-keys';
 import { listMcpClients, revokeMcpClient, fetchMcpQuota, type McpClientInfo, type McpQuota } from '@/services/mcp-clients';
 import { MCP_AGENT_CLIENTS, MCP_SERVER_URL, type McpAgentClient } from '@/config/mcp-agent-clients';
 import {
@@ -105,6 +110,13 @@ import {
   API_SWITCH_ENTRY_LABEL,
   API_SWITCH_UNAVAILABLE_BODY,
 } from '@/services/api-starter-switch-copy';
+import {
+  CORPORATE_TEAM_SEATS_LINK_LABEL,
+  CORPORATE_TEAM_SEATS_PREFIX,
+  CORPORATE_UPGRADE_DESC,
+  corporateUpgradeHeading,
+  getCorporateUpgradeNudge,
+} from '@/services/corporate-domain-nudge';
 import { createFocusTrap, type FocusTrap } from '@/utils/focus-trap';
 import {
   overlayHistory,
@@ -293,6 +305,7 @@ export class UnifiedSettings {
   private deletionDialog: HTMLElement | null = null;
   private deletionFocusTrap: FocusTrap | null = null;
   private deletionBusy = false;
+  private accountDataBusy = false;
   private deletionError = '';
   private deletionPhraseHandler: (() => void) | null = null;
 
@@ -360,6 +373,12 @@ export class UnifiedSettings {
         return;
       }
 
+      if (this.config.isDesktopApp && target.closest('.upgrade-corporate-team-link')) {
+        e.preventDefault();
+        void openExternalUrl(`${WEB_APP_ORIGIN}/pro#pricing`);
+        return;
+      }
+
       if (target.closest('.switch-to-api-starter-btn')) {
         import('@/services/checkout')
           .then((m) => m.startApiStarterSwitch(() => this.focusSwitchToApiStarterButton()))
@@ -401,6 +420,11 @@ export class UnifiedSettings {
             () => this.focusSwitchToYearlyButton(),
           ))
           .catch(() => showToast(switchCopy(t).unavailableBody));
+        return;
+      }
+
+      if (target.closest('[data-download-account-data]')) {
+        void this.downloadAccountData();
         return;
       }
 
@@ -646,6 +670,24 @@ export class UnifiedSettings {
         return;
       }
 
+      if (target.closest('.enterprise-ema-toggle-btn')) {
+        void this.enterpriseSeatsSection.handleEmaToggle();
+        return;
+      }
+      if (target.closest('.enterprise-ema-add-btn')) {
+        void this.enterpriseSeatsSection.handleEmaAdd();
+        return;
+      }
+      if (target.closest('.enterprise-ema-copy-btn')) {
+        void this.enterpriseSeatsSection.handleEmaCopyTenant();
+        return;
+      }
+      const emaRemoveBtn = target.closest<HTMLElement>('.enterprise-ema-remove-btn');
+      if (emaRemoveBtn?.dataset.issuer) {
+        void this.enterpriseSeatsSection.handleEmaRemove(emaRemoveBtn.dataset.issuer);
+        return;
+      }
+
       const agentControl = target.closest<HTMLElement>('[data-agent-connect]');
       // Resolve against the catalog so only closed ids reach analytics.
       const agentClient = MCP_AGENT_CLIENTS.find((c) => c.id === agentControl?.dataset.agentConnect);
@@ -711,6 +753,8 @@ export class UnifiedSettings {
         this.sourceFilter = target.value;
         this.renderSourcesGrid();
         this.updateSourcesCounter();
+      } else if (target.matches('.enterprise-ema-issuer-input')) {
+        this.enterpriseSeatsSection.setEmaDraft(target.value);
       }
     });
 
@@ -735,6 +779,7 @@ export class UnifiedSettings {
     document.body.appendChild(this.overlay);
     this.unsubscribeAuth = subscribeAuthState((state) => {
       this.handleAccountIdentityChange(state.user?.id ?? null);
+      this.replaceUpgradeSection({ skipIfUnchanged: true });
     });
     // The verdict can land after Settings is built (the first read is never
     // awaited), and it changes on refresh or a premium denial.
@@ -925,13 +970,33 @@ export class UnifiedSettings {
    * Swap the .upgrade-pro-section wrapper in place. Click handlers are
    * delegated at overlay level, so replacing the node needs no rebind.
    */
-  private replaceUpgradeSection(): void {
+  private replaceUpgradeSection(opts?: { skipIfUnchanged?: boolean }): void {
     const upgradeSection = this.overlay.querySelector('.upgrade-pro-section');
     if (!upgradeSection) return;
     const fresh = document.createElement('template');
     setTrustedHtml(fresh, trustedHtml(this.renderUpgradeSection().trim(), "legacy direct innerHTML migration"));
     const next = fresh.content.firstElementChild;
-    if (next) upgradeSection.replaceWith(next);
+    if (!next) return;
+    if (opts?.skipIfUnchanged && next.isEqualNode(upgradeSection)) return;
+
+    const activeEl = document.activeElement;
+    let restoreSelector: string | null = null;
+    if (activeEl instanceof HTMLElement && upgradeSection.contains(activeEl)) {
+      const escapeIdent = (s: string) =>
+        typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+          ? CSS.escape(s)
+          : s.replace(/[^a-zA-Z0-9_-]/g, '\\$&');
+      const classes = [...activeEl.classList].filter((c) => c.length > 0);
+      if (classes.length > 0) {
+        restoreSelector = `${activeEl.tagName.toLowerCase()}.${classes.map(escapeIdent).join('.')}`;
+      }
+    }
+
+    upgradeSection.replaceWith(next);
+    if (restoreSelector) {
+      const restored = next.querySelector<HTMLElement>(restoreSelector);
+      if (restored?.isConnected) restored.focus();
+    }
   }
 
   public close(origin: OverlayCloseOrigin = 'control'): void {
@@ -1523,6 +1588,7 @@ export class UnifiedSettings {
         <ul class="us-list us-signout" role="list">
           <li><button type="button" class="us-row" data-settings-signout><span class="us-row-text"><span class="us-row-title">${escapeHtml(t('settings.signOut'))}</span></span></button></li>
         </ul>
+        ${this.renderAccountDataSection()}
         ${this.renderAccountDeletionSection()}
       `, 'account page; billing and seat sections escape their values'));
       return { enter: () => this.loadAccountSeats(), dispose: () => {} };
@@ -1768,7 +1834,17 @@ export class UnifiedSettings {
    */
   private renderProBusinessUpgrade(sub: SubscriptionInfo | null): string {
     if (sub === null || !IN_PLACE_UPGRADE_SOURCE_PLANS.has(sub.planKey) || sub.status !== 'active') return '';
-    return `<button type="button" class="upgrade-to-pro-business-btn">${escapeHtml(UPGRADE_ENTRY_LABEL)}</button>`;
+    const button = `<button type="button" class="upgrade-to-pro-business-btn">${escapeHtml(UPGRADE_ENTRY_LABEL)}</button>`;
+    const nudge = getCorporateUpgradeNudge(sub, getAuthState().user?.email);
+    if (!nudge) return button;
+    return `
+      <div class="upgrade-corporate-callout" data-corporate-upgrade-nudge="${escapeHtml(nudge.domain)}">
+        <div class="upgrade-corporate-callout-title">${escapeHtml(corporateUpgradeHeading(nudge.domain))}</div>
+        <div class="upgrade-corporate-callout-desc">${escapeHtml(CORPORATE_UPGRADE_DESC)}</div>
+        ${button}
+        <div class="upgrade-corporate-callout-team">${escapeHtml(CORPORATE_TEAM_SEATS_PREFIX)} <a class="upgrade-corporate-team-link" href="${WEB_APP_ORIGIN}/pro#pricing" target="_blank" rel="noopener">${escapeHtml(CORPORATE_TEAM_SEATS_LINK_LABEL)}</a></div>
+      </div>
+    `;
   }
 
   // The upgrade dialog takes focus; on dismissal it goes back to the button,
@@ -1918,6 +1994,43 @@ export class UnifiedSettings {
         <button class="upgrade-pro-cta">${escapeHtml(t('premium.upgradeToPro'))}</button>
       </div>
     `;
+  }
+
+  private renderAccountDataSection(): string {
+    return `
+      <section class="account-data-zone" data-account-data>
+        <h3 class="account-data-title">${escapeHtml(t('settings.account.dataExport.heading'))}</h3>
+        <p class="account-data-desc">${escapeHtml(t('settings.account.dataExport.desc'))}</p>
+        <button type="button" class="account-data-btn" data-download-account-data${this.accountDataBusy ? ' disabled' : ''}>${escapeHtml(this.accountDataButtonLabel())}</button>
+      </section>
+    `;
+  }
+
+  private accountDataButtonLabel(): string {
+    return t(this.accountDataBusy ? 'settings.account.dataExport.preparing' : 'settings.account.dataExport.button');
+  }
+
+  /** Settings can be closed and reopened mid-download, so update whichever button is mounted now. */
+  private syncAccountDataButton(): void {
+    const button = this.overlay.querySelector<HTMLButtonElement>('[data-download-account-data]');
+    if (!button) return;
+    button.disabled = this.accountDataBusy;
+    button.textContent = this.accountDataButtonLabel();
+  }
+
+  private async downloadAccountData(): Promise<void> {
+    if (this.accountDataBusy) return;
+    this.accountDataBusy = true;
+    this.syncAccountDataButton();
+    try {
+      await downloadOwnAccountExport();
+    } catch (err) {
+      console.warn('[settings] account data export failed', err);
+      showToast(t('settings.account.dataExport.failed'));
+    } finally {
+      this.accountDataBusy = false;
+      this.syncAccountDataButton();
+    }
   }
 
   private renderAccountDeletionSection(): string {
@@ -2129,7 +2242,7 @@ export class UnifiedSettings {
   private getAvailablePanelCategories(): Array<{ key: string; label: string }> {
     return [
       { key: 'all', label: t('header.sourceRegionAll') },
-      ...getVariantPanelCategories(this.config.getPanelSettings(), SITE_VARIANT)
+      ...getVariantPanelCategories(this.config.getPanelSettings(), SITE_VARIANT, { includeDisabled: true })
         .map(({ key, labelKey }) => ({ key, label: t(labelKey) })),
     ];
   }
@@ -2138,6 +2251,12 @@ export class UnifiedSettings {
   private listedPanelEntries(): Array<[string, PanelConfig]> {
     return Object.entries(this.draftPanelSettings)
       .filter(([key]) => (key !== 'runtime-config' || this.config.isDesktopApp) && !key.startsWith('cw-'));
+  }
+
+  // Preserve saved config for dynamic cw-* panels; unknown keys should not
+  // collapse to getEffectivePanelConfig's disabled synthetic fallback.
+  private resolvePanel(key: string, panel: PanelConfig): PanelConfig {
+    return ALL_PANELS[key] ? getEffectivePanelConfig(key, SITE_VARIANT) : panel;
   }
 
   private getVisiblePanelEntries(): Array<[string, PanelConfig]> {
@@ -2156,11 +2275,12 @@ export class UnifiedSettings {
 
     if (this.panelFilter) {
       const lower = this.panelFilter.toLowerCase();
-      entries = entries.filter(([key, panel]) =>
-        key.toLowerCase().includes(lower) ||
-        panel.name.toLowerCase().includes(lower) ||
-        this.config.getLocalizedPanelName(key, panel.name).toLowerCase().includes(lower)
-      );
+      entries = entries.filter(([key, panel]) => {
+        const name = this.resolvePanel(key, panel).name ?? panel.name;
+        return key.toLowerCase().includes(lower) ||
+          name.toLowerCase().includes(lower) ||
+          this.config.getLocalizedPanelName(key, name).toLowerCase().includes(lower);
+      });
     }
 
     return entries;
@@ -2186,9 +2306,7 @@ export class UnifiedSettings {
     const panelFontScaleLabel = t('preferences.panelFontScale', { defaultValue: 'Text size' });
     const followGlobalFontScaleLabel = t('preferences.followGlobalFontScale', { defaultValue: 'Use global' });
     setTrustedHtml(container, trustedHtml(entries.map(([key, panel]) => {
-      // Preserve saved config for dynamic cw-* panels; unknown keys should not
-      // collapse to getEffectivePanelConfig's disabled synthetic fallback.
-      const resolvedPanel = ALL_PANELS[key] ? getEffectivePanelConfig(key, SITE_VARIANT) : panel;
+      const resolvedPanel = this.resolvePanel(key, panel);
       const entitled = isPanelEntitled(key, resolvedPanel, pro);
       const locked = !entitled;
       const changed = !locked && this.isPanelDraftChanged(key, panel, savedSettings);
@@ -2224,7 +2342,8 @@ export class UnifiedSettings {
     );
     for (const key of Object.keys(ALL_PANELS)) {
       if (!(key in cloned)) {
-        cloned[key] = { ...getEffectivePanelConfig(key, SITE_VARIANT), enabled: isPanelInVariantDefaults(key) };
+        const config = getEffectivePanelConfig(key, SITE_VARIANT);
+        cloned[key] = { ...config, enabled: isPanelInVariantDefaults(key) && config.enabled };
       }
     }
     return cloned;
@@ -2238,7 +2357,7 @@ export class UnifiedSettings {
   private getSavedPanelEnabled(key: string, savedSettings: Record<string, PanelConfig>): boolean {
     const savedPanel = savedSettings[key];
     if (savedPanel) return savedPanel.enabled;
-    return Boolean(ALL_PANELS[key]) && isPanelInVariantDefaults(key);
+    return Boolean(ALL_PANELS[key]) && isPanelInVariantDefaults(key) && getEffectivePanelConfig(key, SITE_VARIANT).enabled;
   }
 
   private getSavedPanelFontScale(
@@ -2709,6 +2828,35 @@ export class UnifiedSettings {
     return this.apiKeys.filter(k => !k.revokedAt).length;
   }
 
+  private sharedKeyCreateErrorMessage(raw: string): string | null {
+    if (raw === 'service_unavailable') {
+      return 'Key creation is temporarily unavailable. Wait a few seconds and try again — if you use a VPN or proxy, switching routes can also help.';
+    }
+    if (raw === 'unauthenticated') {
+      return 'Your session expired. Refresh the page or sign in again, then try creating the key again.';
+    }
+    if (raw === 'Too many requests') {
+      return 'Too many key creation attempts. Wait a few minutes and try again.';
+    }
+    if (raw.includes('ACCOUNT_DELETION_IN_PROGRESS')) {
+      return 'Keys cannot be created while account deletion is in progress.';
+    }
+    return null;
+  }
+
+  private apiKeyErrorMessage(err: unknown): string {
+    const raw = err instanceof Error ? err.message : '';
+    const shared = this.sharedKeyCreateErrorMessage(raw);
+    if (shared) return shared;
+    if (raw.includes('KEY_LIMIT_REACHED')) {
+      return 'Maximum of 5 active keys reached. Revoke an existing key first.';
+    }
+    if (raw.includes('API_ACCESS_REQUIRED')) {
+      return 'API keys require an API access subscription (API Starter or higher).';
+    }
+    return raw || 'Failed to create key';
+  }
+
   private desktopKeyErrorMessage(err: unknown): string {
     const data = (err as { data?: unknown } | null)?.data;
     const raw = typeof data === 'string' ? data : err instanceof Error ? err.message : '';
@@ -2725,6 +2873,8 @@ export class UnifiedSettings {
     if (raw.includes('INVALID_API_KEY_SCOPES')) {
       return 'Desktop keys cannot have API scopes.';
     }
+    const shared = this.sharedKeyCreateErrorMessage(raw);
+    if (shared) return shared;
     return raw || 'Failed to create desktop key';
   }
 
@@ -3045,15 +3195,10 @@ export class UnifiedSettings {
       await this.loadApiKeys();
     } catch (err) {
       if (!this.isAccountRequestCurrent(request)) return;
-      const msg = err instanceof Error ? err.message : 'Failed to create key';
       // Desktop codes first: DESKTOP_KEY_LIMIT_REACHED contains KEY_LIMIT_REACHED.
       this.apiKeysError = desktop
         ? this.desktopKeyErrorMessage(err)
-        : msg.includes('KEY_LIMIT_REACHED')
-        ? 'Maximum of 5 active keys reached. Revoke an existing key first.'
-        : msg.includes('API_ACCESS_REQUIRED')
-        ? 'API keys require an API access subscription (API Starter or higher).'
-        : msg;
+        : this.apiKeyErrorMessage(err);
       this.renderApiKeysError();
     } finally {
       if (this.isAccountRequestCurrent(request)) {
@@ -3240,8 +3385,10 @@ export class UnifiedSettings {
         </div>
         <div class="embed-keys-create-form">
           <input type="text" class="embed-keys-name-input" placeholder="Key name (e.g. marketing-site)" aria-label="Embed key name" maxlength="64" />
+          <textarea class="embed-keys-origins-input" rows="2" placeholder="Allowed websites, e.g. https://www.example.com" aria-label="Websites allowed to use this embed key" aria-describedby="usEmbedKeysOriginsHint" maxlength="1000" autocomplete="off" spellcheck="false"></textarea>
           <button class="btn btn-primary embed-keys-create-btn" ${this.embedKeyCreating ? 'disabled' : ''}>${this.embedKeyCreating ? 'Creating...' : 'Create Embed Key'}</button>
         </div>
+        <p class="embed-keys-origins-hint" id="usEmbedKeysOriginsHint">List the websites that will show your embed, one per line or separated by commas. Paid panels then load only on those sites. Leave it blank to allow any website. You cannot edit the list later; create a new key and revoke the old one.</p>
         <div class="embed-keys-created-banner" id="usEmbedKeysBanner" style="display:none;"></div>
         <div class="embed-keys-error" id="usEmbedKeysError" style="display:none;"></div>
         <div class="embed-keys-list" id="usEmbedKeysList">
@@ -3278,6 +3425,16 @@ export class UnifiedSettings {
     const btn = this.overlay.querySelector<HTMLButtonElement>('.embed-keys-create-btn');
     const name = input?.value.trim();
     if (!name || !input || !btn) return;
+    let allowedOrigins: string[];
+    try {
+      allowedOrigins = parseEmbedAllowedOrigins(
+        this.overlay.querySelector<HTMLTextAreaElement>('.embed-keys-origins-input')?.value ?? '',
+      );
+    } catch (err) {
+      this.embedKeysError = err instanceof Error ? err.message : 'Check the allowed websites.';
+      this.renderEmbedKeysError();
+      return;
+    }
     const request = this.captureAccountRequest();
     if (!request) return;
 
@@ -3289,11 +3446,12 @@ export class UnifiedSettings {
     this.hideEmbedKeysBanner();
 
     try {
-      const result = await createEmbedKey(name);
+      const result = await createEmbedKey(name, allowedOrigins);
       if (!this.isAccountRequestCurrent(request)) return;
       this.newlyCreatedEmbedKey = result.key;
-      const currentInput = this.overlay.querySelector<HTMLInputElement>('.embed-keys-name-input');
-      if (currentInput) currentInput.value = '';
+      for (const field of this.overlay.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('.embed-keys-name-input, .embed-keys-origins-input')) {
+        field.value = '';
+      }
       this.showEmbedKeysCreatedBanner(result.key);
       await this.loadEmbedKeys();
     } catch (err) {
@@ -3303,6 +3461,10 @@ export class UnifiedSettings {
         ? 'Maximum of 5 active embed keys reached. Revoke an existing key first.'
         : msg.includes('EMBED_ACCESS_REQUIRED')
         ? 'Embed keys require an active paid plan.'
+        : msg.includes('INVALID_ORIGIN')
+        ? 'Enter each allowed website as https://example.com.'
+        : msg.includes('TOO_MANY_ORIGINS')
+        ? 'An embed key can list at most 10 websites.'
         : msg;
       this.renderEmbedKeysError();
     } finally {
@@ -3404,6 +3566,9 @@ export class UnifiedSettings {
             ${isRevoked ? `<span class="embed-keys-item-revoked-badge">Revoked ${formatDate(k.revokedAt!)}</span>` : ''}
           </div>
           ${!isRevoked ? `<button class="btn btn-ghost embed-keys-revoke-btn" data-key-id="${escapeHtml(k.id)}">Revoke</button>` : ''}
+          <div class="embed-keys-item-origins">${k.allowedOrigins?.length
+            ? `Only on ${k.allowedOrigins.map(escapeHtml).join(', ')}`
+            : 'Any website'}</div>
         </div>
       `;
     };

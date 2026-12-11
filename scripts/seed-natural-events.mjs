@@ -71,12 +71,13 @@ const DAYS = 30;
 const WILDFIRE_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 const SOURCE_REQUEST_TIMEOUT_MS = 15_000;
 const SOURCE_REQUEST_BUDGET_MS = 30_500;
-// GDACS MAP serves DR (~2.9 MB) and TC (~0.8 MB) in 17-32 s on a healthy day,
-// first byte alone 6-11 s, so the shared 15 s cap failed them routinely. Its
-// six per-type requests run concurrently beside EONET and NHC, so the longer
-// budget stays well inside the bundle's 180 s section timeout.
-const GDACS_REQUEST_TIMEOUT_MS = 45_000;
-const GDACS_REQUEST_BUDGET_MS = 60_500;
+// GDACS MAP can take about 80 s to send TC headers, so the first attempt gets
+// 100 s. A fast failure (reset, 404, 503) still retries inside the remaining
+// budget; a full-length timeout leaves ~10 s, so the budget bounds the type.
+// The six types run alongside EONET, NHC and HKO within the standalone
+// seeder's 240 s fetch phase (120 s lock TTL plus 120 s margin).
+const GDACS_REQUEST_TIMEOUT_MS = 100_000;
+const GDACS_REQUEST_BUDGET_MS = 110_000;
 const SOURCE_TRANSPORT_CODES = new Set([
   'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND', 'EPIPE',
   'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET',
@@ -127,7 +128,8 @@ function validEonetRecords(records) {
   return Array.isArray(records) && records.every(event =>
     typeof event?.id === 'string' && event.id.length > 0
     && typeof event.title === 'string' && NATURAL_EVENT_CATEGORIES.has(event.category)
-    && validPosition(event.lon, event.lat) && Number.isFinite(event.date) && event.date > 0);
+    && validPosition(event.lon, event.lat) && Number.isFinite(event.date) && event.date > 0
+    && (event.startedAt === undefined || (Number.isFinite(event.startedAt) && event.startedAt > 0)));
 }
 
 function validGdacsFeatures(features, eventtype) {
@@ -339,9 +341,15 @@ async function fetchEonet(days, fetchFn = globalThis.fetch, now = Date.now()) {
     if (latestGeo.type !== 'Point') continue;
 
     const eventDate = new Date(latestGeo.date);
+    const eventMs = eventDate.getTime();
+    let startedAt = eventMs;
+    for (const geo of event.geometry) {
+      const geoMs = new Date(geo?.date).getTime();
+      if (Number.isFinite(geoMs) && geoMs > 0 && geoMs < startedAt) startedAt = geoMs;
+    }
     const [lon, lat] = latestGeo.coordinates;
 
-    if (normalizedCategory === 'wildfires' && now - eventDate.getTime() > WILDFIRE_MAX_AGE_MS) continue;
+    if (normalizedCategory === 'wildfires' && now - eventMs > WILDFIRE_MAX_AGE_MS) continue;
 
     const source = event.sources?.[0];
     events.push({
@@ -352,7 +360,8 @@ async function fetchEonet(days, fetchFn = globalThis.fetch, now = Date.now()) {
       categoryTitle: category.title || '',
       lat,
       lon,
-      date: eventDate.getTime(),
+      date: eventMs,
+      startedAt,
       magnitude: latestGeo.magnitudeValue ?? 0,
       magnitudeUnit: latestGeo.magnitudeUnit || '',
       sourceUrl: source?.url || '',
@@ -467,6 +476,17 @@ async function fetchGdacsType(eventtype, fetchFn, now) {
   return points;
 }
 
+// GDACS leaves empty slots in some multi-country names and descriptions:
+// "Drought in Aruba, , Brazil, …", "Drought in , Brazil", "… Ukraine, "
+// (#12045). Only empty slots go; a comma inside "1,200" has no space and stays.
+function withoutEmptyListSlots(text) {
+  return String(text || '')
+    .replace(/,\s*(?=,)/g, '')
+    .replace(/\b(in|of|for)\s*,\s*/gi, '$1 ')
+    .replace(/^\s*,\s*|\s*,\s*$/g, '')
+    .trim();
+}
+
 const GDACS_ALERT_RANK = { Red: 0, Orange: 1 };
 
 export async function fetchGdacs(fetchFn = globalThis.fetch, { previousSources = null, now = Date.now() } = {}) {
@@ -510,14 +530,14 @@ export async function fetchGdacs(fetchFn = globalThis.fetch, { previousSources =
 
     const category = GDACS_TO_CATEGORY[props.eventtype] || 'manmade';
     const alertPrefix = props.alertlevel === 'Red' ? '\u{1F534} ' : props.alertlevel === 'Orange' ? '\u{1F7E0} ' : '';
-    const description = props.description || EVENT_TYPE_NAMES[props.eventtype] || props.eventtype;
+    const description = withoutEmptyListSlots(props.description) || EVENT_TYPE_NAMES[props.eventtype] || props.eventtype;
     const severity = props.severitydata?.severitytext || '';
 
     const tcFields = props.eventtype === 'TC' ? parseGdacsTcFields(props) : {};
 
     events.push({
       id: `gdacs-${props.eventtype}-${props.eventid}`,
-      title: `${alertPrefix}${props.name || ''}`,
+      title: `${alertPrefix}${withoutEmptyListSlots(props.name)}`,
       description: `${description}${severity ? ` - ${severity}` : ''}`,
       category,
       categoryTitle: description,

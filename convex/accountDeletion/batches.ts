@@ -1,12 +1,15 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
+import type { PaginationOptions, PaginationResult } from "convex/server";
 import {
   internalAction,
   internalMutation,
   internalQuery,
   type MutationCtx,
+  type QueryCtx,
 } from "../_generated/server";
+import { subtractVoteTallies } from "../investigations";
 import { userIdToShard } from "../lib/shards";
 import { recomputeEntitlementFromAllSubs } from "../payments/subscriptionHelpers";
 import {
@@ -17,6 +20,12 @@ import {
   redactBillingPayload,
   tombstoneUserId,
 } from "./registry";
+
+function randomTombstoneHex(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 /**
  * Tables the generic personal-delete stepper walks.
@@ -50,10 +59,22 @@ export const PERSONAL_DELETE_TABLES = [
   "enterpriseMembers",
   "proBusinessUpgradeAdmissions",
   "alertScopeNotices",
+  "userDashboardTabs",
+  "userDashboardTabVersionFloors",
+  "emailEngagementEvents",
+  "checkoutRecoveryEmails",
+  "passReminderSends",
   "users",
+  "investigationVotes",
+  "investigationSubscriptions",
+  "digestTrials",
+  "lifecycleEnrollments",
+  "lifecycleEmails",
+  "followedBeats",
+  "dunningEmailPayloads",
 ] as const;
 
-type PersonalDeleteTable = (typeof PERSONAL_DELETE_TABLES)[number];
+export type PersonalDeleteTable = (typeof PERSONAL_DELETE_TABLES)[number];
 
 /** Bounded retries for a thrown batch before the deletion goes terminal. */
 const MAX_BATCH_ATTEMPTS = 5;
@@ -69,133 +90,208 @@ function batchRetryDelayMs(attempts: number): number {
 
 type DeletionDoc = Doc<"accountDeletions">;
 
-async function takePersonalRows(
-  ctx: MutationCtx,
+/** The account's rows of one personal table, by the table's user index. */
+type PersonalRowsQuery = {
+  take(n: number): Promise<Array<Doc<PersonalDeleteTable>>>;
+  paginate(opts: PaginationOptions): Promise<PaginationResult<Doc<PersonalDeleteTable>>>;
+};
+
+/** Read-only, so the self-serve export in erase.ts pages the same inventory. */
+export function personalRowsQuery(
+  ctx: Pick<QueryCtx, "db">,
   table: PersonalDeleteTable,
   userId: string,
-  limit: number,
-): Promise<Array<Doc<PersonalDeleteTable>>> {
+): PersonalRowsQuery {
   switch (table) {
     case "userPreferences":
       return ctx.db
         .query("userPreferences")
         .withIndex("by_user_variant", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "userPreferenceWriteRateLimits":
       return ctx.db
         .query("userPreferenceWriteRateLimits")
         .withIndex("by_user_window", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "billingEmailUpdateAttempts":
       return ctx.db
         .query("billingEmailUpdateAttempts")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
+    case "passReminderSends":
+      return ctx.db
+        .query("passReminderSends")
+        .withIndex("by_userId_accessUntil", (q) => q.eq("userId", userId))
+        ;
     case "notificationChannels":
       return ctx.db
         .query("notificationChannels")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "alertRules":
       return ctx.db
         .query("alertRules")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
+    case "userDashboardTabs":
+      return ctx.db
+        .query("userDashboardTabs")
+        .withIndex("by_user_variant", (q) => q.eq("userId", userId))
+        ;
+    case "userDashboardTabVersionFloors":
+      return ctx.db
+        .query("userDashboardTabVersionFloors")
+        .withIndex("by_user_variant", (q) => q.eq("userId", userId))
+        ;
+    case "emailEngagementEvents":
+      return ctx.db
+        .query("emailEngagementEvents")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        ;
+    case "checkoutRecoveryEmails":
+      return ctx.db
+        .query("checkoutRecoveryEmails")
+        .withIndex("by_user_episode", (q) => q.eq("userId", userId))
+        ;
     case "alertScopeNotices":
       return ctx.db
         .query("alertScopeNotices")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "agentFeedback":
       return ctx.db
         .query("agentFeedback")
         .withIndex("by_principal", (q) => q.eq("principalId", userId))
-        .take(limit);
+        ;
     case "telegramPairingTokens":
       return ctx.db
         .query("telegramPairingTokens")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "userApiKeys":
       return ctx.db
         .query("userApiKeys")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "embedKeys":
       return ctx.db
         .query("embedKeys")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "mcpProTokens":
       return ctx.db
         .query("mcpProTokens")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "userReferralCodes":
       return ctx.db
         .query("userReferralCodes")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "userReferralCredits":
       return ctx.db
         .query("userReferralCredits")
         .withIndex("by_referrer", (q) => q.eq("referrerUserId", userId))
-        .take(limit);
+        ;
     case "entitlements":
       return ctx.db
         .query("entitlements")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "aiRoutingPolicies":
       return ctx.db
         .query("aiRoutingPolicies")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "apiUsageRollups":
       return ctx.db
         .query("apiUsageRollups")
         .withIndex("by_user_window", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "apiPlanLimitNotices":
       return ctx.db
         .query("apiPlanLimitNotices")
         .withIndex("by_user_dimension_current", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "checkoutAdmissions":
       return ctx.db
         .query("checkoutAdmissions")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "checkoutSessionEvents":
       return ctx.db
         .query("checkoutSessionEvents")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "followedCountriesUserMeta":
       return ctx.db
         .query("followedCountriesUserMeta")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "enterpriseMembers":
       return ctx.db
         .query("enterpriseMembers")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "proBusinessUpgradeAdmissions":
       return ctx.db
         .query("proBusinessUpgradeAdmissions")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "users":
       return ctx.db
         .query("users")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
+    case "investigationVotes":
+      return ctx.db
+        .query("investigationVotes")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        ;
+    case "investigationSubscriptions":
+      return ctx.db
+        .query("investigationSubscriptions")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        ;
+    case "digestTrials":
+      return ctx.db
+        .query("digestTrials")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        ;
+    case "lifecycleEnrollments":
+      return ctx.db
+        .query("lifecycleEnrollments")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        ;
+    case "lifecycleEmails":
+      return ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) => q.eq("userId", userId))
+        ;
+    case "followedBeats":
+      return ctx.db
+        .query("followedBeats")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        ;
+    case "dunningEmailPayloads":
+      return ctx.db
+        .query("dunningEmailPayloads")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        ;
     default: {
       const exhaustive: never = table;
       throw new Error(`Unhandled personal table: ${exhaustive}`);
     }
   }
+}
+
+export async function takePersonalRows(
+  ctx: Pick<QueryCtx, "db">,
+  table: PersonalDeleteTable,
+  userId: string,
+  limit: number,
+): Promise<Array<Doc<PersonalDeleteTable>>> {
+  return personalRowsQuery(ctx, table, userId).take(limit);
 }
 
 async function decrementCountryCountIfSeeded(
@@ -316,7 +412,10 @@ async function erasePersonal(
     const table = PERSONAL_DELETE_TABLES[tableIndex];
     if (!table) break;
     const remaining = budget - writes;
-    const rows = await takePersonalRows(ctx, table, deletion.userId, remaining);
+    const takeLimit = table === "investigationVotes"
+      ? Math.max(1, Math.floor(remaining / 2))
+      : remaining;
+    const rows = await takePersonalRows(ctx, table, deletion.userId, takeLimit);
     if (table === "userApiKeys") {
       writes += await mergeDeletionStrings(
         ctx,
@@ -339,11 +438,46 @@ async function erasePersonal(
         rows.map((row) => String(row._id)),
       );
     }
+    const voteDecrements = table === "investigationVotes"
+      ? new Map<string, { humanSignal: number; humanSlop: number; agentSignal: number; agentSlop: number }>()
+      : null;
     for (const row of rows) {
+      if (voteDecrements) {
+        const vote = row as Doc<"investigationVotes">;
+        const entry = voteDecrements.get(vote.investigationId) ?? {
+          humanSignal: 0,
+          humanSlop: 0,
+          agentSignal: 0,
+          agentSlop: 0,
+        };
+        if (vote.voterKind === "agent") {
+          if (vote.verdict === "signal") entry.agentSignal += 1;
+          else if (vote.verdict === "slop") entry.agentSlop += 1;
+        } else if (vote.verdict === "signal") {
+          entry.humanSignal += 1;
+        } else if (vote.verdict === "slop") {
+          entry.humanSlop += 1;
+        }
+        voteDecrements.set(vote.investigationId, entry);
+      }
       await ctx.db.delete(row._id);
       writes += 1;
     }
-    if (rows.length < remaining) {
+    if (voteDecrements && voteDecrements.size > 0) {
+      for (const [investigationId, dec] of voteDecrements) {
+        const inv = await ctx.db
+          .query("investigations")
+          .withIndex("by_investigationId", (q) => q.eq("investigationId", investigationId))
+          .first();
+        if (inv?.voteTallies) {
+          await ctx.db.patch(inv._id, {
+            voteTallies: subtractVoteTallies(inv.voteTallies, dec),
+          });
+          writes += 1;
+        }
+      }
+    }
+    if (rows.length < takeLimit) {
       tableIndex += 1;
     } else {
       break;
@@ -380,12 +514,19 @@ async function collectGrantIds(
     .take(ERASE_WRITE_BUDGET);
   for (const grant of asInvitee) grants.push(grant);
 
+  // A grant accepted by another account keeps the address it was sent to,
+  // which its holder may have since given up: it is their seat, not this
+  // account's (the rule the export and the Enterprise invite sweep apply).
   if (deletion.verifiedEmail) {
     const byEmail = await ctx.db
       .query("businessProGrants")
       .withIndex("by_inviteeEmail", (q) =>
         q.eq("inviteeEmail", deletion.verifiedEmail!),
       )
+      .filter((q) => q.or(
+        q.eq(q.field("inviteeUserId"), undefined),
+        q.eq(q.field("inviteeUserId"), deletion.userId),
+      ))
       .take(ERASE_WRITE_BUDGET);
     for (const grant of byEmail) grants.push(grant);
   }
@@ -607,7 +748,26 @@ async function eraseEmailKeyed(
   if (deletion.emailKeyedSkipped) {
     await ctx.db.patch(deletion._id, { emailKeyedSkipped: undefined });
   }
+  return eraseEmailKeyedRows(ctx, {
+    email,
+    userId: deletion.userId,
+    refereeTombstone: tombstoneUserId(deletion.userIdHash),
+  }, budget);
+}
 
+/**
+ * Rows keyed only by a verified address: waitlist sign-ups, contact messages,
+ * pending Enterprise invites, and the referral credits naming the address.
+ * `userId` is the account erasing them, or undefined for a waitlist-only
+ * person, in which case only invites no account has accepted go.
+ */
+async function eraseEmailKeyedRows(
+  ctx: MutationCtx,
+  subject: { email: string; userId: string | undefined; refereeTombstone: string },
+  budget: number,
+): Promise<{ writes: number; done: boolean }> {
+  const { email } = subject;
+  const ownsInvite = (row: Doc<"enterpriseMembers">) => !row.userId || row.userId === subject.userId;
   let writes = 0;
   const referralCredits = await ctx.db
     .query("userReferralCredits")
@@ -615,7 +775,7 @@ async function eraseEmailKeyed(
     .take(budget - writes);
   for (const row of referralCredits) {
     await ctx.db.patch(row._id, {
-      refereeEmail: tombstoneUserId(deletion.userIdHash),
+      refereeEmail: subject.refereeTombstone,
     });
     writes += 1;
     if (writes >= budget) return { writes, done: false };
@@ -652,7 +812,7 @@ async function eraseEmailKeyed(
     .query("enterpriseMembers")
     .withIndex("by_email", (q) => q.eq("email", email))
     .collect())
-    .filter((row) => !row.userId || row.userId === deletion.userId);
+    .filter(ownsInvite);
   for (const row of invites) {
     await ctx.db.delete(row._id);
     writes += 1;
@@ -673,7 +833,7 @@ async function eraseEmailKeyed(
     .query("enterpriseMembers")
     .withIndex("by_email", (q) => q.eq("email", email))
     .collect())
-    .filter((row) => !row.userId || row.userId === deletion.userId);
+    .filter(ownsInvite);
   return {
     writes,
     done: leftoverReg.length === 0 && leftoverContact.length === 0 && leftoverInvite.length === 0,
@@ -974,11 +1134,18 @@ export const completeEmailKeyedErasure = internalMutation({
 
     const writes = grants.writes + keyed.writes;
     const done = grants.done && keyed.done;
-    // markExternalComplete clears verifiedEmail, but on this repair path it
-    // already ran. Drop the proof once the sweep finishes so a completed
-    // erasure does not keep the subject's address. A row still in progress
-    // keeps it; markExternalComplete clears it when that row completes.
-    if (done && withProof.status === "complete") {
+    // Delete the Resend contact the broadcast waves created (#12311) unless
+    // the external step already recorded a receipt. Keep verifiedEmail on the
+    // deletion row until deleteResendContactForErasure succeeds so the action
+    // reads it by deletionId without putting plaintext email into
+    // _scheduled_functions args; recordResendContactDeleted scrubs it on
+    // complete rows (and markExternalComplete scrubs it on pending rows).
+    if (done && withProof.resendContactDeletedAt === undefined) {
+      await ctx.scheduler.runAfter(0,
+        internal.accountDeletion.sideEffects.deleteResendContactForErasure,
+        { deletionId: row._id, attempt: 0 },
+      );
+    } else if (done && withProof.status === "complete") {
       await ctx.db.patch(row._id, { verifiedEmail: undefined });
     }
     if (!done) {
@@ -989,6 +1156,72 @@ export const completeEmailKeyedErasure = internalMutation({
       );
     }
     return { status: done ? "done" as const : "continuing" as const, writes };
+  },
+});
+
+/**
+ * Erase a waitlist-only person: someone who signed up for the waitlist or wrote
+ * to us but has no account. Deletes their waitlist, contact-form, pending
+ * invite and referral rows by address, then their Resend contact (#12311).
+ *
+ * Same proof rule as `completeEmailKeyedErasure`: a human confirms out of band
+ * that the requester controls the address. An address that belongs to an
+ * account is refused; erase the account with `erase:eraseConfirmedUser`.
+ * Idempotent; reschedules itself until the rows are gone.
+ */
+export const eraseWaitlistEmail = internalMutation({
+  args: { verifiedEmail: v.string() },
+  returns: v.object({
+    status: v.union(v.literal("done"), v.literal("continuing"), v.literal("has_account")),
+    writes: v.number(),
+  }),
+  handler: async (ctx, args): Promise<{
+    status: "done" | "continuing" | "has_account";
+    writes: number;
+  }> => {
+    const email = normalizeVerifiedEmail(args.verifiedEmail);
+    if (!email) throw new ConvexError("VERIFIED_EMAIL_REQUIRED");
+    const account = await ctx.db
+      .query("users")
+      .withIndex("by_normalizedEmail", (q) => q.eq("normalizedEmail", email))
+      .first();
+    if (account) return { status: "has_account" as const, writes: 0 };
+
+    // A Business owner can invite an address that never signs up. A grant
+    // another account accepted is that account's seat (same rule as eraseGrants).
+    const invites = await ctx.db
+      .query("businessProGrants")
+      .withIndex("by_inviteeEmail", (q) => q.eq("inviteeEmail", email))
+      .filter((q) => q.eq(q.field("inviteeUserId"), undefined))
+      .take(ERASE_WRITE_BUDGET);
+    for (const invite of invites) await ctx.db.delete(invite._id);
+    const remaining = ERASE_WRITE_BUDGET - invites.length;
+    const keyed = remaining > 0
+      ? await eraseEmailKeyedRows(ctx, {
+        email,
+        userId: undefined,
+        // Random per-erasure tombstone rather than unsalted sha256(email) so
+        // referral credits cannot be reversed against a leaked email list.
+        refereeTombstone: tombstoneUserId(randomTombstoneHex()),
+      }, remaining)
+      : { writes: 0, done: false };
+    const writes = invites.length + keyed.writes;
+    const done = invites.length < ERASE_WRITE_BUDGET && keyed.done;
+    if (!done) {
+      await ctx.scheduler.runAfter(0,
+        internal.accountDeletion.batches.eraseWaitlistEmail, { verifiedEmail: email });
+      return { status: "continuing" as const, writes };
+    }
+    const queueId = await ctx.db.insert("pendingResendContactDeletes", {
+      normalizedEmail: email,
+      source: "waitlist_erasure",
+      createdAt: Date.now(),
+    });
+    await ctx.scheduler.runAfter(0,
+      internal.accountDeletion.sideEffects.deleteResendContactForErasure,
+      { queueId, attempt: 0 },
+    );
+    return { status: "done" as const, writes };
   },
 });
 

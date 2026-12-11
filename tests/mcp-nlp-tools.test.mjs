@@ -484,6 +484,66 @@ describe('#5697 NLP MCP tools', () => {
     );
   });
 
+  // Virtual clock for the digest's latency: each AbortSignal.timeout records
+  // the budget it was created with, and the mocked digest answers only when
+  // its simulated latency fits that budget. Otherwise it rejects the way an
+  // expired AbortSignal.timeout does, with no real waiting.
+  async function withDigestLatency(latencyMs, run) {
+    const originalTimeout = AbortSignal.timeout;
+    const budgets = new WeakMap();
+    AbortSignal.timeout = (ms) => {
+      const signal = originalTimeout.call(AbortSignal, ms);
+      budgets.set(signal, ms);
+      return signal;
+    };
+    const previousFetch = globalThis.fetch;
+    globalThis.fetch = async (input, init = {}) => {
+      const url = String(input);
+      if (url.includes('/api/news/v1/list-feed-digest') || url.includes('/api/news/v1/list-news-pool')) {
+        requests.push({ url, init });
+        const budget = budgets.get(init.signal);
+        if (budget !== undefined && latencyMs < budget) return Response.json(digestResponse);
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      }
+      return previousFetch(input, init);
+    };
+    try {
+      return await run();
+    } finally {
+      globalThis.fetch = previousFetch;
+      AbortSignal.timeout = originalTimeout;
+    }
+  }
+
+  it('waits out a cold digest build that answers after 15 s', async () => {
+    // Production: a cold list-feed-digest served its stale fallback ~15 s
+    // after the request started (14 s fetcher timeout plus assembly).
+    await withDigestLatency(15_000, async () => {
+      for (const toolName of ['extract_entities', 'get_news_clusters']) {
+        const { body, result } = await callTool(toolName, {});
+        assert.equal(body.error, undefined, `${toolName}: ${JSON.stringify(body.error)}`);
+        assert.equal(result.headlineCount, 3, `${toolName} read the digest`);
+      }
+    });
+  });
+
+  it('reports a digest that never answers as a retryable source outage', async () => {
+    await withDigestLatency(Number.POSITIVE_INFINITY, async () => {
+      for (const toolName of ['extract_entities', 'get_news_clusters']) {
+        const { body, result } = await callTool(toolName, { variant: 'tech' });
+        assert.equal(result, null);
+        assert.equal(body.error?.code, -32003, `${toolName}: ${JSON.stringify(body.error)}`);
+        assert.equal(body.error?.data?.retryable, true);
+        assert.deepEqual(body.error?.data?.failed_inputs, ['news:digest:v1:tech:en']);
+      }
+      const { body, result } = await callTool('get_news_clusters', { languages: ['fr'] });
+      assert.equal(result, null);
+      assert.equal(body.error?.code, -32003, `pool: ${JSON.stringify(body.error)}`);
+      assert.equal(body.error?.data?.retryable, true);
+      assert.deepEqual(body.error?.data?.failed_inputs, ['list-news-pool']);
+    });
+  });
+
   it('keeps empty malformed coverage on the retryable source-outage path', async () => {
     await withDigestCategories(
       {},
@@ -1576,10 +1636,13 @@ describe('#5697 spike-tool Redis key drift', () => {
     // Read the whole registry dir: pinning one filename is how a static guard
     // silently loses reach when the code it guards moves to a sibling module.
     const registryDir = new URL('../api/mcp/registry/', import.meta.url);
-    const src = readdirSync(registryDir)
-      .filter((f) => f.endsWith('.ts') && f !== 'index.ts')
-      .map((f) => readFileSync(new URL(f, registryDir), 'utf8'))
-      .join('\n');
+    const src = [
+      ...readdirSync(registryDir)
+        .filter((f) => f.endsWith('.ts') && f !== 'index.ts')
+        .map((f) => readFileSync(new URL(f, registryDir), 'utf8')),
+      // The spike computation moved here so WM Analyst can share it (#12114).
+      readFileSync(new URL('../server/_shared/keyword-spikes.ts', import.meta.url), 'utf8'),
+    ].join('\n');
     assert.ok(
       src.includes(`'${DIGEST_ACCUMULATOR_KEY('full', 'en')}'`),
       `the MCP registry must read the canonical accumulator key ${DIGEST_ACCUMULATOR_KEY('full', 'en')}`,
