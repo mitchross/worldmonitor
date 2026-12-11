@@ -577,18 +577,37 @@ export function emsJson(body) {
   try { return JSON.parse(stripped); } catch { throw new Error('Invalid EMS response'); }
 }
 
+// One hourly row of EMS's consolidated day: S01, S02, ... in order (23 to 25 on a DST change day).
+const isEmsHourRow = row => {
+  if (row === null || typeof row !== 'object' || Array.isArray(row)) return false;
+  const keys = Object.keys(row);
+  return keys.length >= 23 && keys.length <= 25 && keys.every((key, i) => key === `S${pad2(i + 1)}`);
+};
+
 // Today's operational hourly values ("Тренутна потрошња"): hour N of the day,
 // stamped with its local start time.
 export function parseEmsLive(payload, day) {
   if (payload === null) return [];
   if (!Array.isArray(payload) || payload.length > 25) throw new Error('Invalid EMS live load');
+  // For a day EMS no longer treats as today it answers [S01..S24 values, signed
+  // row], as its own page does for past days. The values are the realised row
+  // the dload endpoint publishes, so there are no live hours to read.
+  if (payload.length === 2 && payload.every(isEmsHourRow)) return [];
   const compact = validDay(day).replaceAll('-', '');
+  // On a 24-hour day each row is numbered by its local hour plus one, so an
+  // hour EMS skips leaves a gap instead of shifting every later row. A DST
+  // change day keeps the positional numbering it has always been read with.
+  const hourNumbered = localDayStart(day) !== null;
   let previous = -1;
   const points = [];
   payload.forEach((row, i) => {
     const time = typeof row?.time === 'string' ? row.time.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}):00:00$/) : null;
-    if (row?.DATUMVREME !== `${compact}_${pad2(i + 1)}` || time?.[1] !== day || Number(time[2]) > 23 || Number(time[2]) < previous) throw new Error('Changed EMS live load row');
-    previous = Number(time[2]);
+    const hour = Number(time?.[2]);
+    const number = hourNumbered ? hour + 1 : i + 1;
+    if (row?.DATUMVREME !== `${compact}_${pad2(number)}` || time?.[1] !== day || hour > 23 || hour < previous || (hourNumbered && hour === previous)) {
+      throw new Error(`Changed EMS live load row: ${JSON.stringify(row)?.slice(0, 200)}`);
+    }
+    previous = hour;
     const start = wallClockUtc(day, previous * 60);
     if (start !== null) points.push(observation('demand', new Date(start).toISOString(), gridMw(row.value, 'EMS'), 'MW', 'provisional'));
   });
@@ -834,6 +853,25 @@ export function discoverFijiFuelPdfs(index) {
 const FJ_FUEL = { 'Motor Spirit': 'FJD/l', Premix: 'FJD/l', Kerosene: 'FJD/l', Diesel: 'FJD/l' };
 const FJ_LPG = { '4.5 Kg Cylinder': ['LPG 4.5 Kg Cylinder', 'FJD/4.5kg'], '12 Kg Cylinder': ['LPG 12 Kg Cylinder', 'FJD/12kg'], 'Bulk (Kg)': ['LPG Bulk', 'FJD/kg'], 'Autogas (Litre)': ['LPG Autogas', 'FJD/l'] };
 
+// True when one insertion, deletion or substitution turns a into b.
+function oneEditApart(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return a.slice(i + 1) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i) || a.slice(i) === b.slice(i + 1);
+}
+
+// FCCC's own headings carry typos ("DECEMEBER 2026", December 2026 release).
+// Accept a month name one edit off that keeps the first three letters; the
+// effective date still has to agree with it.
+function fijiHeadingMonth(word) {
+  const upper = word.toUpperCase();
+  const exact = EN_MONTHS.indexOf(upper);
+  if (exact >= 0) return exact + 1;
+  const near = EN_MONTHS.findIndex(m => m.slice(0, 3) === upper.slice(0, 3) && oneEditApart(upper, m));
+  return near >= 0 ? near + 1 : 0;
+}
+
 // Items come from pdfAllItems: the release's tables span page breaks.
 export function parseFijiFuel(items) {
   if (!Array.isArray(items) || !items.length) throw new Error('Empty FCCC PDF');
@@ -841,8 +879,9 @@ export function parseFijiFuel(items) {
   const headings = { fuel: null, lpg: null };
   const effectiveDates = [];
   for (const i of ordered) {
-    const h = i.text.match(new RegExp(`NEW APPROVED RETAIL (FUEL|LPG) PRICES? FOR (${EN_MONTH_RE}) (20\\d{2})`, 'i'));
-    if (h) headings[h[1].toLowerCase()] = `${h[3]}-${pad2(EN_MONTHS.indexOf(h[2].toUpperCase()) + 1)}`;
+    const h = i.text.match(/NEW APPROVED RETAIL (FUEL|LPG) PRICES? FOR ([A-Z]+) (20\d{2})/i);
+    const month = h ? fijiHeadingMonth(h[2]) : 0;
+    if (month) headings[h[1].toLowerCase()] = `${h[3]}-${pad2(month)}`;
     const e = i.text.trim().match(new RegExp(`^\\(Effective\\s+(\\d{1,2})\\s+(${EN_MONTH_RE})(?:\\s+(20\\d{2}))?\\)?$`, 'i'));
     if (e) effectiveDates.push({ day: Number(e[1]), month: EN_MONTHS.indexOf(e[2].toUpperCase()) + 1, year: e[3] ? Number(e[3]) : null });
   }

@@ -346,6 +346,10 @@ const SEVERITY_MAP = {
 
 const AVIATION_BATCH_CONCURRENCY = 10;
 const AVIATION_MIN_FLIGHTS_FOR_CLOSURE = 10;
+// Universal aviation delay threshold (FAA/Eurocontrol/ICAO): departures within
+// 14 minutes of schedule are on-time; normal pushback/taxi deltas must not
+// inflate delayedFlightsPct (#11890).
+const AVIATION_MIN_DELAY_MINUTES = 15;
 const DEPARTED_STATUSES = new Set(['landed', 'active', 'arrived', 'diverted']);
 
 // ─── Inline Upstash helpers (LPUSH + SETNX + GET/SET) ────────────────────────
@@ -534,13 +538,16 @@ export async function writeDepartureBoards(boards, fetchFn = (...args) => global
 // material and the sample is big enough to mean something (#10873, #3936).
 // The old rule let the share alone reach 'severe' (a critical notification):
 // "GRU: Avg 28min delay, 100% delayed" and "BOG: 20 min delay" both went out
-// as critical. Severe now needs an hour's average delay; major needs 45
-// minutes, or 30 minutes on most flights. A sample under
-// AVIATION_MIN_FLIGHTS_FOR_CLOSURE flights is capped at moderate.
+// as critical. Severe now needs an hour's average delay on at least
+// AVIATION_SEVERE_MIN_DELAYED_PCT of flights (a handful of very late flights,
+// "URC: Avg 144min delay, 7% delayed", is major); major needs 45 minutes, or
+// 30 minutes on most flights. A sample under AVIATION_MIN_FLIGHTS_FOR_CLOSURE
+// flights is capped at moderate.
+const AVIATION_SEVERE_MIN_DELAYED_PCT = 20;
 export function aviationDetermineSeverity(avgDelay, delayedPct, sampleSize = AVIATION_MIN_FLIGHTS_FOR_CLOSURE) {
   const enoughFlights = sampleSize >= AVIATION_MIN_FLIGHTS_FOR_CLOSURE;
   const pct = Number.isFinite(delayedPct) ? delayedPct : 0;
-  if (enoughFlights && avgDelay >= 60) return 'severe';
+  if (enoughFlights && avgDelay >= 60 && pct >= AVIATION_SEVERE_MIN_DELAYED_PCT) return 'severe';
   if (enoughFlights && (avgDelay >= 45 || (avgDelay >= 30 && pct >= 60))) return 'major';
   if (avgDelay >= 30 || (avgDelay >= 15 && pct >= 45)) return 'moderate';
   if (avgDelay >= 15 || (enoughFlights && pct >= 30)) return 'minor';
@@ -677,7 +684,11 @@ function aviationAggregateFlights(iata, flights) {
   // as the denominator; counting every row against a resolved-only total once
   // reported "179% delayed". Too few due flights → the whole page, which only
   // shows a closure: advance cancellations in the day's last hours are schedule
-  // changes, and RUH read "67% flights cancelled" from one such page.
+  // changes, and RUH read "67% flights cancelled" from one such page. Delays
+  // are likewise gated on `fromDue`: during night curfews or before the morning
+  // wave, AviationStack populates departure.delay on future scheduled rows
+  // (with estimated === scheduled and no actuals), turning quiet hubs into
+  // false alerts (#11890).
   const now = Date.now();
   const page = { flights: 0, cancelled: 0, delayed: 0, totalDelay: 0 };
   const dueOnly = { flights: 0, cancelled: 0, delayed: 0, totalDelay: 0 };
@@ -685,11 +696,11 @@ function aviationAggregateFlights(iata, flights) {
     const status = f.flight_status || '';
     const scheduledAt = departureMs(f.departure);
     const isDue = DEPARTED_STATUSES.has(status) || (Number.isFinite(scheduledAt) && scheduledAt <= now);
-    const delay = f.departure?.delay > 0 ? f.departure.delay : 0;
+    const delay = f.departure?.delay >= AVIATION_MIN_DELAY_MINUTES ? f.departure.delay : 0;
     for (const bucket of isDue ? [page, dueOnly] : [page]) {
       bucket.flights++;
       if (status === 'cancelled') bucket.cancelled++;
-      if (delay > 0) {
+      if (delay >= AVIATION_MIN_DELAY_MINUTES) {
         bucket.delayed++;
         bucket.totalDelay += delay;
       }
@@ -722,7 +733,7 @@ function aviationAggregateFlights(iata, flights) {
   } else if (cancelledPct >= 10 && total >= AVIATION_MIN_FLIGHTS_FOR_CLOSURE) {
     severity = 'minor'; delayType = 'general';
     reason = `${Math.round(cancelledPct)}% flights cancelled`;
-  } else if (avgDelay > 0) {
+  } else if (fromDue && avgDelay > 0) {
     severity = aviationDetermineSeverity(exactAvgDelay, delayedPct, total);
     delayType = exactAvgDelay >= 60 ? 'ground_delay' : 'general';
     reason = `Avg ${avgDelay}min delay, ${Math.round(delayedPct)}% delayed`;

@@ -54,6 +54,9 @@ export const PREMIUM_RPC_PATHS = new Set<string>([
   '/api/intelligence/v1/search-intel-history',
   '/api/intelligence/v1/get-intel-timeline',
   '/api/intelligence/v1/get-similar-events',
+  // The energy shock scenario is the model Pro get-country-cost-shock reports
+  // from; left free, it handed out the same deficit and cover figures.
+  '/api/intelligence/v1/compute-energy-shock',
   '/api/resilience/v1/get-resilience-score',
   '/api/resilience/v1/get-resilience-indicators',
   '/api/resilience/v1/get-resilience-ranking',
@@ -145,4 +148,10 @@ export const PREMIUM_RPC_PATHS = new Set<string>([
   // TravelPayouts, billed per search — a different provider from the three
   // above but the same exposure, and the same scraper was spending on it.
   '/api/aviation/v1/search-flight-prices',
+  // Living investigations account-private War Room actions and user state.
+  // Gated so browser Pro callers attach the Clerk bearer and anonymous callers fail closed.
+  '/api/investigations/v1/subscribe-investigation-tripwire',
+  '/api/investigations/v1/vote-investigation',
+  '/api/investigations/v1/pin-investigation',
+  '/api/investigations/v1/get-investigation-user-state',
 ]);

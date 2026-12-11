@@ -534,7 +534,7 @@ describe('list-feed-digest story-identity wiring (#4924 review)', () => {
 
   it('assigns story identity before AI-cache enrichment and scoring', () => {
     const assignAt = digestSrc.indexOf('await assignStoryIdentity(allItems');
-    const enrichAt = digestSrc.indexOf('await enrichWithAiCache(allItems)');
+    const enrichAt = digestSrc.indexOf('await enrichWithAiCache(allItems, lang)');
     assert.ok(assignAt > -1 && enrichAt > -1);
     assert.ok(assignAt < enrichAt, 'identity must be assigned before enrichment/scoring consumes it');
   });
@@ -935,7 +935,7 @@ it('loads the environment salt after import and freezes it on first use', async 
   const previous = process.env.STORY_FEATURE_HASH_SALT;
   delete process.env.STORY_FEATURE_HASH_SALT;
   try {
-    const fresh = await import(`../shared/story-identity.js?lazy-env=${Date.now()}`);
+    const fresh = await import(`../scripts/shared/story-identity.js?lazy-env=${Date.now()}`);
     process.env.STORY_FEATURE_HASH_SALT = 'loaded-by-loadEnvFile';
     fresh.storyVector('A headline after environment loading');
     assert.equal(fresh.activeFeatureHashSalt(), fresh.deriveFeatureHashSalt('loaded-by-loadEnvFile'));

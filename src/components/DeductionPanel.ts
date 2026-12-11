@@ -21,15 +21,16 @@ const COOLDOWN_MS = 5_000;
 // The analysis is LLM markdown grounded on RSS headlines, so a headline that
 // smuggles markup into the model's output must not become a tracking pixel or
 // an outbound link. Text structure only: no images, anchors, or attributes
-// beyond class. Same shape as ChatAnalystPanel's ANALYST_PURIFY_CONFIG plus
-// headings and blockquotes, which the deduction prompt's sections produce.
+// beyond class and a list's start number. Same shape as ANALYST_PURIFY_CONFIG in
+// src/utils/analyst-answer.ts plus headings and blockquotes, which the deduction
+// prompt's sections produce.
 export const DEDUCTION_PURIFY_CONFIG = {
   ALLOWED_TAGS: ['p', 'strong', 'em', 'b', 'i', 'br', 'hr',
     'ul', 'ol', 'li', 'code', 'pre', 'blockquote',
     'h1', 'h2', 'h3', 'h4',
     'table', 'thead', 'tbody', 'tr', 'th', 'td',
     'div', 'span'],
-  ALLOWED_ATTR: ['class'],
+  ALLOWED_ATTR: ['class', 'start'],
   ALLOW_DATA_ATTR: false,
   // DOMPurify keeps aria-* even when ALLOWED_ATTR omits them; an injected
   // aria-hidden would hide the analysis from screen readers.
@@ -58,14 +59,14 @@ export class DeductionPanel extends Panel {
         this.getLatestNews = getLatestNews;
 
         this.inputEl = h('textarea', {
-            className: 'deduction-input',
+            className: 'deduction-input panel-input',
             placeholder: 'E.g., What will possibly happen in the next 24 hours in Middle East?',
             required: true,
             rows: 3,
         }) as HTMLTextAreaElement;
 
         this.geoInputEl = h('textarea', {
-            className: 'deduction-geo-input',
+            className: 'deduction-geo-input panel-input',
             rows: 2,
             placeholder: 'Geographic or situation context (optional)...',
         }) as HTMLTextAreaElement;
@@ -112,7 +113,7 @@ export class DeductionPanel extends Panel {
             this.show();
 
             this.element.animate([
-                { backgroundColor: 'var(--overlay-heavy, rgba(255,255,255,.2))' },
+                { backgroundColor: 'var(--overlay-heavy)' },
                 { backgroundColor: 'transparent' }
             ], { duration: 800, easing: 'ease-out' });
 
@@ -210,7 +211,7 @@ export class DeductionPanel extends Panel {
                 labelEl.textContent = group.label;
                 if (timeMatch) {
                     const timeSpan = document.createElement('span');
-                    timeSpan.style.cssText = 'font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-weight:400;text-transform:none;letter-spacing:0';
+                    timeSpan.style.cssText = 'font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-weight:400;text-transform:none;letter-spacing:0';
                     timeSpan.textContent = timeMatch[1] ?? '';
                     labelEl.appendChild(timeSpan);
                 }

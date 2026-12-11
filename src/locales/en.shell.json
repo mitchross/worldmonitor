@@ -13,6 +13,8 @@
     "cached": "CACHED",
     "unavailable": "UNAVAILABLE",
     "search": "Search",
+    "searchPlaceholder": "Search country, topic, ticker, panel…",
+    "searchMobilePlaceholder": "Search country, topic…",
     "settings": "SETTINGS",
     "sources": "SOURCES",
     "copyLink": "Link",
@@ -132,6 +134,7 @@
     "etfFlows": "Bitcoin fund flows",
     "stablecoins": "Stablecoins",
     "deduction": "Deduct Situation",
+    "mediaPerspective": "Media Perspective",
     "wsbTickerScanner": "WallStreetBets ticker scanner",
     "ucdpEvents": "Armed Conflict Events",
     "giving": "Global Giving",
@@ -245,7 +248,6 @@
     "security": "Mil. Activity",
     "information": "Information",
     "shareStory": "Share story",
-    "exportImage": "Export Image",
     "exportPdf": "Export PDF",
     "new": "NEW",
     "live": "LIVE",
@@ -273,8 +275,6 @@
     "features": {
       "orefSirens1": "Real-time Israel missile & rocket alerts",
       "orefSirens2": "Siren zone mapping with threat classification",
-      "telegramIntel1": "Curated Telegram open-source intelligence channels",
-      "telegramIntel2": "Near-real-time conflict & geopolitical updates",
       "xIntel1": "Curated X news accounts",
       "xIntel2": "API-fresh posts and permalinks"
     }
@@ -508,6 +508,7 @@
     },
     "panel": {
       "addPanel": "Add Panel",
+      "addPanelsMore": "Add panels ({{count}} more)",
       "closePanel": "Close panel",
       "collapsePanel": "Collapse panel",
       "dragToResize": "Drag to resize (double-click to reset)",
@@ -521,7 +522,7 @@
       "tagline": "plus WM Analyst, alert rules and MCP for Claude",
       "cta": "Upgrade to Pro →",
       "dismiss": "Dismiss",
-      "promoBadge": "Black Friday",
+      "promoBadge": "Black Friday Extended",
       "promoHeadline": "{{savings}}% off Pro for your first year",
       "promoTagline": "{{perMonth}} a month instead of {{monthly}}, billed yearly. Cancel anytime. Ends {{date}}.",
       "promoHeadlineYearlyOnly": "{{percent}}% off Pro Yearly for your first year",
@@ -808,9 +809,6 @@
     "ucdpEvents": {
       "infoTooltip": "<strong>Armed Conflict Events</strong> Event-level conflict data from Uppsala University (UCDP).<ul><li><strong>State-Based</strong>: Government vs rebel group</li><li><strong>Non-State</strong>: Armed group vs armed group</li><li><strong>One-Sided</strong>: Violence against civilians</li></ul>Deaths shown as best estimate (low-high range). ACLED duplicates are filtered out automatically."
     },
-    "verification": {
-      "title": "Information Verification Checklist"
-    },
     "worldClock": {
       "infoTooltip": "<strong>World Clock</strong> Live local times and market session status for major global financial centers. Shows open/closed status for NYSE, LSE, TSE, SGX, and other exchanges."
     },
@@ -921,11 +919,6 @@
   "popups": {
     "cyberThreat": {
       "title": "CYBER THREAT"
-    },
-    "datacenter": {
-      "cluster": {
-        "title": "{{count}} Data Centers"
-      }
     },
     "gpsJamming": {
       "title": "Satellite navigation interference"

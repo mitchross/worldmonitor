@@ -6,11 +6,12 @@ const { execFile } = require('node:child_process');
 const { createHash, randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { Resend } = require('resend');
-const { appendUnsubscribeText, injectUnsubscribeFooterHtml, listUnsubscribeHeaders, unsubscribeUrlFor } = require('./lib/email-unsubscribe.cjs');
+const { appendUnsubscribeText, engagementTagsFor, injectUnsubscribeFooterHtml, listUnsubscribeHeaders, unsubscribeUrlFor } = require('./lib/email-unsubscribe.cjs');
 const { buildAlertEmailHtml, buildHeldAlertsEmailHtml, buildWelcomeEmailHtml } = require('./lib/notification-email-html.cjs');
 const { sendResendEmail } = require('./lib/resend-send.cjs');
 const { decrypt } = require('./lib/crypto.cjs');
-const { freeTierAllowsEvent, freeTierAllowsEventType, freeTierAllowsChannel, freeTierCountryScope } = require('./lib/free-tier-delivery.cjs');
+const { freeTierAllowsEvent, freeTierAllowsEventType, freeTierAllowsChannel, freeTierCountryScope, freeTierBeatScope } = require('./lib/free-tier-delivery.cjs');
+const { eventMatchesBeatScope } = require('./lib/beat-classifier.cjs');
 const {
   assertNotificationWebhookDeliveryUrlSafe,
   postJsonWithPinnedAddress,
@@ -43,7 +44,20 @@ const {
 } = require('./shared/notification-dedup.cjs');
 const { COMPARE_AND_DELETE_SCRIPT } = require('./shared/compare-and-delete-script.cjs');
 const { ORBITAL_SITE_EVENT_TYPES } = require('./lib/orbital-site-alerts.cjs');
+const {
+  DAILY_COUNTER_TTL_SECONDS,
+  RESERVE_WEBHOOK_DAILY_SLOT_SCRIPT,
+  SHARED_WEBHOOK_DAILY_COUNTER_PREFIX,
+  isValidDailyCap,
+  resolveDailyDeliveryLimitByTier,
+  userWebhookQuotaTag,
+  utcDayKey,
+  webhookDailyCounterKey,
+} = require('./lib/webhook-delivery-quota.cjs');
 const { RESERVOIR_ALERT_EVENT_TYPE, reservoirAlertDecision } = require('./lib/reservoir-level-alerts.cjs');
+// Mirrors INTELLIGENCE_FINDING_EVENT_TYPE in shared/alert-rule-shape.ts.
+const INTELLIGENCE_FINDING_EVENT_TYPE = 'intelligence_finding';
+const { buildTripwireAlertContent, fetchTripwireSubscribers } = require('./lib/investigation-tripwire-relay.cjs');
 const { TIER_GLOBAL, TIER_LOCAL, TIER_OPT_IN, NEWS_LOCAL_IMPORTANCE_SCORE, resolveDeliveryTier } = require('./lib/notification-delivery-tiers.cjs');
 const {
   parseSuppressionEntries,
@@ -443,6 +457,105 @@ async function getUserTier(userId) {
   }
 }
 
+const RELAY_WEBHOOK_CAP_CACHE_PREFIX = 'relay:entitlement-webhook-cap';
+
+/**
+ * Resolves the user's UTC-day custom webhook delivery limit (Pro: 25,
+ * Pro Business: 50, API Starter: 500, API Business / Enterprise default: 5,000;
+ * null = explicit unlimited contract). Invoked ONLY on the `webhook` channel
+ * branch so non-webhook channels (Telegram, Slack, Discord, Teams, Email,
+ * Web Push) make zero extra Redis/Convex calls.
+ */
+async function getUserWebhookDailyLimit(userId, userTier) {
+  if (!Number.isFinite(Number(userTier)) || Number(userTier) < 1) return 0;
+  const cacheKey = `${RELAY_WEBHOOK_CAP_CACHE_PREFIX}:${userId}`;
+  try {
+    const cached = await upstashRest('GET', cacheKey);
+    if (cached === 'unlimited') return null;
+    if (cached !== null && cached !== undefined) {
+      const parsed = Number(cached);
+      if (isValidDailyCap(parsed)) return parsed;
+    }
+  } catch { /* cache miss */ }
+
+  const fallback = resolveDailyDeliveryLimitByTier(userTier);
+  if (!CONVEX_SITE_URL || !RELAY_SECRET) return fallback;
+  try {
+    const res = await fetch(`${CONVEX_SITE_URL}/relay/entitlement`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${RELAY_SECRET}`, 'User-Agent': 'worldmonitor-relay/1.0' },
+      body: JSON.stringify({ userId }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) {
+      await upstashRest('SET', cacheKey, String(fallback), 'EX', String(ENTITLEMENT_FAILCLOSED_CACHE_TTL)).catch(() => null);
+      return fallback;
+    }
+    const data = await res.json();
+    if (data?.webhookDeliveriesPerDay === null) {
+      await upstashRest('SET', cacheKey, 'unlimited', 'EX', String(ENTITLEMENT_CACHE_TTL)).catch(() => null);
+      return null;
+    }
+    const resolved = isValidDailyCap(data?.webhookDeliveriesPerDay)
+      ? data.webhookDeliveriesPerDay
+      : resolveDailyDeliveryLimitByTier(data?.tier ?? userTier);
+    await upstashRest('SET', cacheKey, String(resolved), 'EX', String(ENTITLEMENT_CACHE_TTL)).catch(() => null);
+    return resolved;
+  } catch {
+    await upstashRest('SET', cacheKey, String(fallback), 'EX', String(ENTITLEMENT_FAILCLOSED_CACHE_TTL)).catch(() => null);
+    return fallback;
+  }
+}
+
+/**
+ * Atomically reserves one UTC-day custom-webhook delivery slot for `userId`,
+ * sharing the exact same per-account Redis key (`webhook:daily:<quotaTag>:<day>`)
+ * as `shipping-webhook-worker.mjs`.
+ *
+ * Returns `{ allowed: true, unavailable: false, limit, count }` when admitted,
+ * `{ allowed: false, unavailable: false, limit, count }` when the daily cap is
+ * genuinely exhausted, or `{ allowed: false, unavailable: true, limit, count: null }`
+ * on transient Redis errors so retry-capable callers (e.g. tripwires) can retry
+ * instead of silently dropping the alert.
+ */
+async function tryReserveRelayWebhookSlot(userId, userTier, nowMs = Date.now()) {
+  const limit = await getUserWebhookDailyLimit(userId, userTier);
+  if (limit === null) return { allowed: true, unavailable: false, limit: null, count: null };
+  if (!isValidDailyCap(limit) || limit <= 0) return { allowed: false, unavailable: false, limit: 0, count: 0 };
+  const counterKey = webhookDailyCounterKey(
+    SHARED_WEBHOOK_DAILY_COUNTER_PREFIX,
+    userWebhookQuotaTag(userId),
+    utcDayKey(nowMs),
+  );
+  try {
+    const res = await fetch(UPSTASH_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${UPSTASH_TOKEN}`,
+        'Content-Type': 'application/json',
+        'User-Agent': 'worldmonitor-relay/1.0',
+      },
+      body: JSON.stringify([
+        'EVAL',
+        RESERVE_WEBHOOK_DAILY_SLOT_SCRIPT,
+        '1',
+        counterKey,
+        String(limit),
+        String(DAILY_COUNTER_TTL_SECONDS),
+      ]),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) throw new Error(`Upstash EVAL HTTP ${res.status}`);
+    const data = await res.json();
+    const count = Number(data?.result);
+    if (Number.isFinite(count) && count > 0) return { allowed: true, unavailable: false, limit, count };
+    return { allowed: false, unavailable: false, limit, count: limit };
+  } catch (err) {
+    console.warn(`[relay] Webhook daily cap check unavailable for ${userId}; suppressing send:`, err instanceof Error ? err.message : String(err));
+    return { allowed: false, unavailable: true, limit, count: null };
+  }
+}
+
 // ── Quiet hours ───────────────────────────────────────────────────────────────
 
 const { toLocalHour, isInQuietHours } = require('./lib/quiet-hours.cjs');
@@ -611,7 +724,7 @@ async function removeHeldItems(key, rawItems) {
 // Used by both drainBatchOnWake (wake-up) and processFlushQuietHeld (settings change).
 // allowedChannelTypes: which channels to attempt delivery on; null = use rule's channels.
 // ruleCountries: the holding rule's country scope, re-clamped at drain time for free tiers.
-async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountries) {
+async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountries, ruleFollowedBeats = null) {
   const key = `digest:quiet-held:${userId}:${variant}`;
   const len = await upstashRest('LLEN', key);
   if (!len || len === 0) return;
@@ -635,6 +748,7 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
   // Paid tiers pass through unchanged.
   const drainTier = (await getUserTier(userId)) ?? 0;
   const drainScope = freeTierCountryScope(drainTier, ruleCountries);
+  const drainBeatScope = freeTierBeatScope(drainTier, ruleFollowedBeats);
   // Re-check the operator set: a link blocked while the event sat in the
   // queue must not go out in the batch (#8401).
   const events = [];
@@ -646,9 +760,10 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
   // them. Suppressed-link and unreadable entries are still removed below.
   const clampHeld = new Set();
   for (const ev of parsedEvents) {
+    const drainScopeOk = drainScope.ok || drainBeatScope.ok;
     const pastLadder = !freeTierAllowsEvent(drainTier, ev.severity ?? 'high')
       || !freeTierAllowsEventType(drainTier, ev.eventType)
-      || (drainTier < 1 && (!drainScope.ok || !eventMatchesDeliveryScope(ev, { countries: drainScope.countries })));
+      || (drainTier < 1 && (!drainScopeOk || !eventMatchesDeliveryScope(ev, { countries: drainScope.countries, followedBeats: drainBeatScope.beats })));
     if (pastLadder) { clampHeld.add(items[itemIndex.get(ev)]); continue; }
     if ((await suppressedLinksFor(ev, 1, 'stage=quiet-hours-drain')).length === 0) events.push(ev);
   }
@@ -671,7 +786,7 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
     const chRes = await fetch(`${CONVEX_SITE_URL}/relay/channels`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${RELAY_SECRET}`, 'User-Agent': 'worldmonitor-relay/1.0' },
-      body: JSON.stringify({ userId, deliveryChannels: allowedChannelTypes ?? ['webhook', 'slack', 'discord', 'teams', 'web_push'] }),
+      body: JSON.stringify({ userId, forAlerts: true, deliveryChannels: allowedChannelTypes ?? ['webhook', 'slack', 'discord', 'teams', 'web_push'] }),
       signal: AbortSignal.timeout(10000),
     });
     if (chRes.ok) channels = await chRes.json();
@@ -742,28 +857,36 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
         const unsubscribeUrl = unsubscribeUrlFor(ch, 'alerts');
         const html = buildHeldAlertsEmailHtml(heldEmailItems(events));
         const batchKey = createHash('sha256').update(JSON.stringify([userId, variant, ch.email, subject, text, html, unsubscribeUrl])).digest('hex');
-        ok = await sendEmail(ch.email, subject, text, unsubscribeUrl, `quiet-held-${batchKey}`, html);
+        ok = await sendEmail(ch.email, subject, text, unsubscribeUrl, `quiet-held-${batchKey}`, html, engagementTagsFor(ch, 'digest'));
       }
-      else if (ch.channelType === 'webhook' && ch.webhookEnvelope) ok = await sendWebhook(userId, ch.webhookEnvelope, {
-        eventType: 'quiet_hours_batch',
-        severity: 'info',
-        payload: {
-          title: subject,
-          alertCount: events.length,
-          // Same boundary as the text body above — this sink previously
-          // re-rolled the fallback chain inline and skipped the userId
-          // branch, so a caller-submitted held event reached the webhook
-          // without its community provenance (review finding).
-          alerts: events.map(ev => ({
-            eventType: ev.eventType,
-            severity: ev.severity ?? 'high',
-            title: formatEventTitle(ev),
-            source: formatEventSource(ev),
-            link: formatEventLinkForPush(ev),
-            ...(eventCorroboration(ev) ? { corroboration: eventCorroboration(ev) } : {}),
-          })),
-        },
-      }, ch.webhookSecret, ch);
+      else if (ch.channelType === 'webhook' && ch.webhookEnvelope) {
+        const slot = await tryReserveRelayWebhookSlot(userId, drainTier);
+        if (!slot.allowed) {
+          console.log(`[relay] Webhook daily cap reached for ${userId} during quiet-hours drain (limit=${slot.limit})`);
+          ok = false;
+        } else {
+          ok = await sendWebhook(userId, ch.webhookEnvelope, {
+            eventType: 'quiet_hours_batch',
+            severity: 'info',
+            payload: {
+              title: subject,
+              alertCount: events.length,
+              // Same boundary as the text body above — this sink previously
+              // re-rolled the fallback chain inline and skipped the userId
+              // branch, so a caller-submitted held event reached the webhook
+              // without its community provenance (review finding).
+              alerts: events.map(ev => ({
+                eventType: ev.eventType,
+                severity: ev.severity ?? 'high',
+                title: formatEventTitle(ev),
+                source: formatEventSource(ev),
+                link: formatEventLinkForPush(ev),
+                ...(eventCorroboration(ev) ? { corroboration: eventCorroboration(ev) } : {}),
+              })),
+            },
+          }, ch.webhookSecret, ch);
+        }
+      }
       else if (ch.channelType === 'web_push' && ch.endpoint && ch.p256dh && ch.auth) {
         ok = await sendWebPush(userId, ch, {
           title: `WorldMonitor · ${events.length} held alert${events.length === 1 ? '' : 's'}`,
@@ -824,7 +947,7 @@ async function drainBatchOnWakeDelivery() {
     r.quietHoursEnabled && r.quietHoursOverride === 'batch_on_wake' && !isInQuietHours(r),
   );
   for (const rule of batchRules) {
-    await drainHeldForUser(rule.userId, rule.variant ?? 'full', rule.channels ?? null, rule.countries ?? null);
+    await drainHeldForUser(rule.userId, rule.variant ?? 'full', rule.channels ?? null, rule.countries ?? null, rule.followedBeats ?? null);
   }
 }
 
@@ -839,6 +962,7 @@ async function processFlushQuietHeld(event) {
   // ConvexHttpClient.
   let allowedChannels = null;
   let ruleCountries = null;
+  let ruleFollowedBeats = null;
   try {
     const allRules = await fetchEnabledRules(true);
     const rule = Array.isArray(allRules)
@@ -847,6 +971,7 @@ async function processFlushQuietHeld(event) {
     if (rule && Array.isArray(rule.channels) && rule.channels.length > 0) {
       allowedChannels = rule.channels;
       ruleCountries = Array.isArray(rule.countries) ? rule.countries : null;
+      ruleFollowedBeats = Array.isArray(rule.followedBeats) ? rule.followedBeats : null;
     }
   } catch (err) {
     // If the lookup fails, deliver nothing rather than fan out to wrong channels.
@@ -858,7 +983,7 @@ async function processFlushQuietHeld(event) {
     console.log(`[relay] flush_quiet_held: no active rule with channels for ${userId} (${variant}) — held alerts preserved`);
     return;
   }
-  await drainHeldForUser(userId, variant, allowedChannels, ruleCountries);
+  await drainHeldForUser(userId, variant, allowedChannels, ruleCountries, ruleFollowedBeats);
 }
 
 // ── Delivery: Telegram ────────────────────────────────────────────────────────
@@ -1072,7 +1197,7 @@ function heldEmailItems(events) {
 
 /** The shaped fields every rich sink (Teams card, email) lays out for a realtime event. */
 function alertFieldsForEvent(event, impact, channel) {
-  const rawCountry = event.payload?.countryCode ?? event.payload?.country ?? event.country;
+  const rawCountry = event.payload?.countryCode ?? event.payload?.primaryCountryCode ?? event.payload?.country ?? event.country;
   return {
     title: formatEventTitle(event),
     severity: event.severity ?? 'high',
@@ -1093,7 +1218,7 @@ function alertFieldsForEvent(event, impact, channel) {
  * `text` stays as the plain-text part. The footer of the HTML always gets a
  * visible unsubscribe link, or a Settings link when there is no one-click URL.
  */
-async function sendEmail(email, subject, text, unsubscribeUrl, idempotencyKey, html) {
+async function sendEmail(email, subject, text, unsubscribeUrl, idempotencyKey, html, tags = undefined) {
   const payload = { from: RESEND_FROM, to: email, subject, text };
   if (unsubscribeUrl !== undefined) {
     payload.text = appendUnsubscribeText(text, unsubscribeUrl, 'Unsubscribe from alert emails');
@@ -1102,6 +1227,7 @@ async function sendEmail(email, subject, text, unsubscribeUrl, idempotencyKey, h
   if (typeof html === 'string' && html) {
     payload.html = injectUnsubscribeFooterHtml(html, unsubscribeUrl, 'Unsubscribe from alert emails');
   }
+  if (tags) payload.tags = tags;
   const result = await sendResendEmail(resend, payload, { logPrefix: '[relay]', idempotencyKey });
   return result.ok;
 }
@@ -1382,6 +1508,8 @@ function normalizeEventCountryCode(raw) {
 //    (eventMatchesOrbitalSiteScope) and opt-in only.
 //  - reservoir_level_alert: scoped by the rule's own reservoir list and
 //    threshold (eventMatchesReservoirScope) and opt-in only.
+//  - intelligence_finding: a correlation finding the rule opted into; it is
+//    raised once for everyone, and its country, when known, is metadata only.
 const PERMISSIVE_UNATTRIBUTED_EVENT_TYPES = new Set([
   'rss_alert',
   'keyword_spike',
@@ -1391,6 +1519,7 @@ const PERMISSIVE_UNATTRIBUTED_EVENT_TYPES = new Set([
   'chokepoint_disruption',
   ...ORBITAL_SITE_EVENT_TYPES,
   RESERVOIR_ALERT_EVENT_TYPE,
+  INTELLIGENCE_FINDING_EVENT_TYPE,
 ]);
 
 function isPermissiveUnattributedEvent(event) {
@@ -1507,7 +1636,12 @@ function eventMatchesDeliveryScope(event, rule) {
   if (event?.userId) return eventMatchesCountryScope(event, rule);
   const { tier, country } = resolveDeliveryTier(event);
   if (tier === TIER_GLOBAL || tier === TIER_OPT_IN) return true;
-  if (!Array.isArray(rule.countries) || rule.countries.length === 0) return false;
+  // Country scope is opt-in narrowing (CONCEPTS.md — fail closed): when the
+  // rule explicitly lists countries, a followed beat never overrides them.
+  // Beat matching applies only when the rule has no country restriction.
+  if (!Array.isArray(rule.countries) || rule.countries.length === 0) {
+    return eventMatchesBeatScope(event, rule?.followedBeats);
+  }
   if (typeof event?.eventType === 'string' && event.eventType.startsWith('regional_')) {
     return regionalEventMatchesCountryScope(event, rule);
   }
@@ -1546,6 +1680,8 @@ const OPT_IN_EVENT_TYPES = new Set([
   ...ORBITAL_SITE_EVENT_TYPES,
   // Same opt-in contract: the rule lists the type, its reservoirs and its criterion.
   RESERVOIR_ALERT_EVENT_TYPE,
+  // The "Intelligence findings" row: only rules that list the type receive findings.
+  INTELLIGENCE_FINDING_EVENT_TYPE,
 ]);
 
 function ruleMatchesEventType(rule, event) {
@@ -1625,17 +1761,21 @@ function webPushTagFor(event, userId) {
   const subject = event?.eventType === CHOKEPOINT_DISRUPTION_EVENT_TYPE ? event?.payload?.chokepointId
     : ORBITAL_SITE_EVENT_TYPES.includes(event?.eventType) ? event?.payload?.siteId
       : event?.eventType === RESERVOIR_ALERT_EVENT_TYPE ? event?.payload?.reservoirId
-        : null;
+        : event?.eventType === INTELLIGENCE_FINDING_EVENT_TYPE ? event?.payload?.findingId
+          : null;
   return typeof subject === 'string' && subject
     ? `${event.eventType}:${subject}:${userId}`
     : `${event.eventType}:${userId}`;
 }
 
-// A local news story reaches only rules scoped to its country
-// (eventMatchesDeliveryScope), and those rules get their own bar.
+// A local news story gets the lower 78 importance bar ONLY for rules that
+// explicitly listed its country (never via a beat-only scope).
 function isLocalNewsForRule(rule, event) {
   const { tier, country } = resolveDeliveryTier(event);
-  return tier === TIER_LOCAL && country != null && !event.userId && eventMatchesDeliveryScope(event, rule);
+  if (tier !== TIER_LOCAL || country == null || event.userId) return false;
+  if (!Array.isArray(rule?.countries) || rule.countries.length === 0) return false;
+  const normalized = normalizeEventCountryCode(country);
+  return normalized !== null && rule.countries.includes(normalized);
 }
 
 function shouldNotify(rule, event) {
@@ -2006,7 +2146,9 @@ const IMPORTANCE_SCORE_MIN = Number(process.env.IMPORTANCE_SCORE_MIN ?? 40);
 // backward-compat reading but is no longer written. See
 // docs/internal/scoringDiagnostic.md §5 and §9 Step 4.
 const SHADOW_SCORE_LOG_KEY = 'shadow:score-log:v5';
-const SHADOW_LOG_TTL = 7 * 24 * 3600; // 7 days
+// 8 days: the weekly alert-quality readout reads a 7-day window ending 15
+// minutes back, so a 7-day prune would drop its oldest rows before read time.
+const SHADOW_LOG_TTL = 8 * 24 * 3600;
 
 // Score-log write; reports failures and never throws. Activation depends on
 // v5 filling with clean data, so a silent write failure would leave operators
@@ -2155,6 +2297,7 @@ ${safeSource ? `Source: ${safeSource}` : ''}
 ${profile}`;
 
   let impact;
+  let globalTimer;
   try {
     impact = await Promise.race([
       callLLM(systemPrompt, userPrompt, {
@@ -2163,11 +2306,16 @@ ${profile}`;
         timeoutMs: 8000,
         allowedProviders: allowedProvidersFor(aiRouting),
       }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('global timeout')), 10000)),
+      new Promise((_, reject) => {
+        globalTimer = setTimeout(() => reject(new Error('global timeout')), 10000);
+        globalTimer.unref?.();
+      }),
     ]);
   } catch {
     console.warn(`[relay] AI impact global timeout for ${rule.userId}`);
     return null;
+  } finally {
+    clearTimeout(globalTimer);
   }
   if (!impact) return null;
 
@@ -2318,6 +2466,14 @@ async function finishAlertRewrite(event, rewrite, reachedUsers, skippedUsers) {
     verdict: decision.verdict,
     anchor: decision.anchor ? { id: decision.anchor.id, score: decision.anchor.score, title: String(decision.anchor.title).slice(0, 300) } : null,
     anchorIds: decision.anchorIds,
+    // Titles of every anchor a multi-anchor (compound) skip named, else null.
+    anchors: decision.anchors?.map(a => ({ id: a.id, title: String(a.title).slice(0, 300) })) ?? null,
+    // Semicolon clauses found (0 for an ordinary headline); the 1-based clause
+    // no earlier alert related to, which sent it to the single-anchor judge;
+    // and the clause a compound vote's anchors did not cover, which kept it.
+    clauses: decision.clauses ?? 0,
+    unrelatedClause: decision.unrelatedClause ?? null,
+    uncoveredClause: decision.uncoveredClause ?? null,
     error: decision.error,
     ms: decision.ms,
     coverageMerged: rewrite.coverageMerged,
@@ -2356,9 +2512,275 @@ async function processEvent(event) {
   return withDeliveryReports(() => withSentAlertLog(() => processEventDelivery(event)));
 }
 
+async function processTripwireTriggeredEvent(event, deps = {}) {
+  // Queue events carrying userId were submitted via /api/notify (caller-controlled).
+  // Unlike deliverToRules (which enforces `other_user` per-user isolation), tripwire
+  // alerts fan out across investigation subscribers, so refuse any caller-submitted event.
+  if (typeof event?.userId === 'string' ? event.userId.trim().length > 0 : Boolean(event?.userId)) {
+    return { matched: 0, sent: 0, deduped: 0, skippedFree: 0, failed: 0 };
+  }
+  const content = buildTripwireAlertContent(event);
+  if (!content.investigationId) return { matched: 0, sent: 0, deduped: 0, skippedFree: 0, failed: 0 };
+
+  let subscribers;
+  if (deps.subscribers !== undefined) {
+    subscribers = deps.subscribers;
+  } else {
+    const fetchSubscribersFn = deps.fetchTripwireSubscribers ?? fetchTripwireSubscribers;
+    try {
+      subscribers = await fetchSubscribersFn({
+        convexSiteUrl: CONVEX_SITE_URL,
+        relaySecret: RELAY_SECRET,
+        investigationId: content.investigationId,
+      });
+    } catch (err) {
+      const requeueFn = deps.requeueAfterFetchFailure ?? requeueAfterFetchFailure;
+      await requeueFn(event, err, {
+        counterField: 'tripwireSubscribersFetchAttempts',
+        maxAttempts: CHANNELS_FETCH_RETRY_MAX,
+        failure: `Failed to fetch tripwire subscribers for ${content.investigationId}`,
+        dropReason: 'tripwire-subscriber fetch failures',
+      });
+      return { matched: 0, sent: 0, deduped: 0, skippedFree: 0, failed: 0, requeued: true };
+    }
+  }
+  if (!Array.isArray(subscribers) || subscribers.length === 0) {
+    return { matched: 0, sent: 0, deduped: 0, skippedFree: 0, failed: 0 };
+  }
+
+  const getTierFn = deps.getUserTier ?? getUserTier;
+  const checkDedupFn = deps.checkDedup ?? checkDedup;
+  const releaseClaimFn = deps.releaseRealtimeClaim ?? releaseRealtimeClaim;
+  const holdEventFn = deps.holdEvent ?? holdEvent;
+  const resolveQuietFn = deps.resolveQuietAction ?? resolveQuietAction;
+  const sendEmailFn = deps.sendEmail ?? sendEmail;
+  const sendTelegramFn = deps.sendTelegram ?? sendTelegram;
+  const sendSlackFn = deps.sendSlack ?? sendSlack;
+  const sendDiscordFn = deps.sendDiscord ?? sendDiscord;
+  const sendTeamsFn = deps.sendTeams ?? sendTeams;
+  const sendWebhookFn = deps.sendWebhook ?? sendWebhook;
+  const reserveWebhookSlotFn = deps.tryReserveRelayWebhookSlot
+    ?? (deps.sendWebhook ? async () => ({ allowed: true, limit: null, count: null }) : tryReserveRelayWebhookSlot);
+  const sendWebPushFn = deps.sendWebPush ?? sendWebPush;
+  const eventSeverity = event?.severity ?? 'high';
+
+  let sent = 0;
+  let deduped = 0;
+  let skippedFree = 0;
+  let failed = 0;
+  let quietSuppressed = 0;
+  let quietHeld = 0;
+
+  for (const sub of subscribers) {
+    const userId = sub?.userId;
+    if (typeof userId !== 'string' || !userId) continue;
+    const tier = await getTierFn(userId);
+    if (tier < 1) {
+      skippedFree += 1;
+      continue;
+    }
+
+    if (sub.quietPolicy) {
+      const quietAction = resolveQuietFn(sub.quietPolicy, eventSeverity);
+      if (quietAction === 'suppress') {
+        quietSuppressed += 1;
+        continue;
+      }
+      if (quietAction === 'hold') {
+        const holdClaim = {
+          key: dedupKeyFor(userId, 'investigation_tripwire_triggered', content.subject, content.coalesceKey),
+          token: randomUUID(),
+          fallbackKey: `held:tripwire:${userId}:${content.investigationId}:${content.coalesceKey}`,
+        };
+        const heldDedupResult = await checkDedupFn(
+          userId,
+          'investigation_tripwire_triggered',
+          content.subject,
+          content.coalesceKey,
+          holdClaim.token,
+        );
+        const heldDecision = recordDedupOutcome(heldDedupResult, {
+          surface: 'notification-relay-held',
+          eventType: 'investigation_tripwire_triggered',
+          severity: eventSeverity,
+          fallbackKey: holdClaim.fallbackKey,
+          fallbackTtlSeconds: DEDUP_TTL_SECONDS,
+          emitTelemetry: ({ line }) => console.warn(line),
+        });
+        if (!heldDecision.shouldPublish) {
+          deduped += 1;
+          continue;
+        }
+        const heldVariant = sub.quietPolicy.variant ?? 'full';
+        const heldPayload = JSON.stringify({
+          ...event,
+          payload: {
+            ...(event?.payload && typeof event.payload === 'object' ? event.payload : {}),
+            url: content.warRoomUrl,
+            link: content.warRoomUrl,
+          },
+        });
+        let heldOk = false;
+        try {
+          heldOk = Boolean(await holdEventFn(userId, heldVariant, heldPayload));
+        } catch (err) {
+          console.warn(`[relay] Tripwire hold error for ${userId}:`, err instanceof Error ? err.message : String(err));
+        }
+        if (heldOk) {
+          quietHeld += 1;
+        } else {
+          await releaseClaimFn(heldDecision, holdClaim);
+          failed += 1;
+        }
+        continue;
+      }
+    }
+
+    const claim = {
+      key: dedupKeyFor(userId, 'investigation_tripwire_triggered', content.subject, content.coalesceKey),
+      token: randomUUID(),
+      fallbackKey: `tripwire:${userId}:${content.investigationId}:${content.coalesceKey}`,
+    };
+    const dedupResult = await checkDedupFn(
+      userId,
+      'investigation_tripwire_triggered',
+      content.subject,
+      content.coalesceKey,
+      claim.token,
+    );
+    const dedupDecision = recordDedupOutcome(dedupResult, {
+      surface: 'notification-relay-tripwire',
+      eventType: 'investigation_tripwire_triggered',
+      severity: eventSeverity,
+      fallbackKey: claim.fallbackKey,
+      fallbackTtlSeconds: DEDUP_TTL_SECONDS,
+      emitTelemetry: ({ line }) => console.warn(line),
+    });
+    if (!dedupDecision.shouldPublish) {
+      deduped += 1;
+      continue;
+    }
+
+    const channels = Array.isArray(sub.channels) ? sub.channels : [];
+    const deliveredChannels = [];
+    let webhookCapReached = false;
+    let webhookCapUnavailable = false;
+    let nonCappedChannelAttempted = false;
+    for (const ch of channels) {
+      if (!ch || !ch.verified) continue;
+      if (ch.channelType === 'email' && (sub.emailOptedOut === true || ch.emailOwnership !== 'verified_account')) continue;
+      if (ch.channelType === 'telegram' && ch.telegramOwnership !== 'verified_callback') continue;
+      try {
+        let ok = false;
+        if (ch.channelType === 'email' && ch.email) {
+          ok = await sendEmailFn(
+            ch.email,
+            content.subject,
+            content.text,
+            unsubscribeUrlFor(ch, 'alerts'),
+            `tripwire-${userId}-${content.coalesceKey}`,
+            content.html,
+            engagementTagsFor(ch, 'alert'),
+          );
+        } else if (ch.channelType === 'telegram' && ch.chatId) {
+          ok = await sendTelegramFn(userId, ch.chatId, content.text);
+        } else if (ch.channelType === 'slack' && ch.webhookEnvelope) {
+          ok = await sendSlackFn(userId, ch.webhookEnvelope, content.text, ch);
+        } else if (ch.channelType === 'discord' && ch.webhookEnvelope) {
+          ok = await sendDiscordFn(userId, ch.webhookEnvelope, content.text, 0, ch);
+        } else if (ch.channelType === 'teams' && ch.webhookEnvelope) {
+          ok = await sendTeamsFn(
+            userId,
+            ch.webhookEnvelope,
+            buildTeamsNoticePayload({ title: content.subject, lines: [content.text], link: content.warRoomUrl, linkTitle: 'Open War Room' }),
+            ch,
+          );
+        } else if (ch.channelType === 'webhook' && ch.webhookEnvelope) {
+          const slot = await reserveWebhookSlotFn(userId, tier);
+          if (!slot.allowed) {
+            if (slot.unavailable) {
+              webhookCapUnavailable = true;
+            } else {
+              webhookCapReached = true;
+              console.log(`[relay] Webhook daily cap reached for ${userId} on tripwire alert (limit=${slot.limit})`);
+            }
+          } else {
+            nonCappedChannelAttempted = true;
+            ok = await sendWebhookFn(userId, ch.webhookEnvelope, {
+              eventType: 'investigation_tripwire_triggered',
+              severity: eventSeverity,
+              publishedAt: event?.publishedAt,
+              payload: {
+                ...(event?.payload && typeof event.payload === 'object' ? event.payload : {}),
+                investigationId: content.investigationId,
+                title: content.title,
+                condition: content.condition,
+                domain: content.domain,
+                countryCode: content.countryCode,
+                coalesceKey: content.coalesceKey,
+                warRoomUrl: content.warRoomUrl,
+              },
+            }, ch.webhookSecret, ch);
+          }
+        } else if (ch.channelType === 'web_push' && ch.endpoint && ch.p256dh && ch.auth) {
+          nonCappedChannelAttempted = true;
+          ok = await sendWebPushFn(userId, ch, {
+            title: content.subject,
+            body: content.text,
+            url: content.warRoomUrl,
+            tag: `tripwire:${content.investigationId}`,
+            eventType: 'investigation_tripwire_triggered',
+          });
+        }
+        if (ch.channelType !== 'webhook' && ch.channelType !== 'web_push') {
+          nonCappedChannelAttempted = true;
+        }
+        if (ok) deliveredChannels.push(ch.channelType);
+      } catch (err) {
+        nonCappedChannelAttempted = true;
+        console.warn(`[relay] Tripwire alert error for ${userId}/${ch?.channelType}:`, err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    if (deliveredChannels.length > 0) {
+      sent += 1;
+    } else if (webhookCapReached && !webhookCapUnavailable && !nonCappedChannelAttempted) {
+      // Plan cap reached on the only channel: keep dedup claim and do not requeue.
+    } else {
+      failed += 1;
+      await releaseClaimFn(dedupDecision, claim);
+    }
+  }
+
+  let requeued = false;
+  if (failed > 0 && (deps.subscribers === undefined || typeof deps.requeueAfterFetchFailure === 'function')) {
+    const requeueFn = deps.requeueAfterFetchFailure ?? requeueAfterFetchFailure;
+    requeued = await requeueFn(
+      event,
+      new Error(`${failed} subscriber tripwire delivery/hold failure(s)`),
+      {
+        counterField: 'tripwireDeliveryRetryAttempts',
+        maxAttempts: CHANNELS_FETCH_RETRY_MAX,
+        failure: `Tripwire delivery had ${failed} failed subscriber(s) for ${content.investigationId}`,
+        dropReason: 'tripwire delivery failures',
+      },
+    );
+  }
+
+  return { matched: subscribers.length, sent, deduped, skippedFree, failed, quietSuppressed, quietHeld, requeued };
+}
+
 async function processEventDelivery(event) {
   if (event.eventType === 'channel_welcome') { await processWelcome(event); return; }
   if (event.eventType === 'flush_quiet_held') { await processFlushQuietHeld(event); return; }
+  if (event.eventType === 'investigation_tripwire_triggered') {
+    if (typeof event?.userId === 'string' ? event.userId.trim().length > 0 : Boolean(event?.userId)) {
+      console.log('[relay] Dropped caller-submitted tripwire event');
+      return;
+    }
+    await processTripwireTriggeredEvent(event);
+    return;
+  }
   const eventLog = JSON.stringify({ eventType: event.eventType, severity: event.severity ?? 'high' })
     .replace(/[\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
   console.log('[relay] Processing event:', eventLog);
@@ -2489,7 +2911,9 @@ async function deliverToRules(event, outcome) {
     // its first entries — mirroring the write-path ladder. Runs before the
     // quiet-hours hold so held batches are scope-clamped at hold time too.
     const scope = freeTierCountryScope(userTier, rule.countries);
-    if (!scope.ok || (userTier < 1 && !eventMatchesDeliveryScope(event, { ...rule, countries: scope.countries }))) {
+    const beatScope = freeTierBeatScope(userTier, rule.followedBeats);
+    const scopeOk = scope.ok || beatScope.ok;
+    if (!scopeOk || (userTier < 1 && !eventMatchesDeliveryScope(event, { ...rule, countries: scope.countries, followedBeats: beatScope.beats }))) {
       bump('freeScope');
       continue;
     }
@@ -2615,22 +3039,37 @@ async function deliverToRules(event, outcome) {
     };
 
     const deliveredChannels = [];
+    let webhookCapReached = false;
+    let nonCappedChannelAttempted = false;
     for (const ch of verifiedChannels) {
       try {
         let sent = false;
         if (ch.channelType === 'telegram' && ch.chatId) {
+          nonCappedChannelAttempted = true;
           sent = await sendTelegram(rule.userId, ch.chatId, deliveryTextFor('telegram'));
         } else if (ch.channelType === 'slack' && ch.webhookEnvelope) {
+          nonCappedChannelAttempted = true;
           sent = await sendSlack(rule.userId, ch.webhookEnvelope, deliveryTextFor('slack'), ch);
         } else if (ch.channelType === 'discord' && ch.webhookEnvelope) {
+          nonCappedChannelAttempted = true;
           sent = await sendDiscord(rule.userId, ch.webhookEnvelope, deliveryTextFor('discord'), 0, ch);
         } else if (ch.channelType === 'teams' && ch.webhookEnvelope) {
+          nonCappedChannelAttempted = true;
           sent = await sendTeams(rule.userId, ch.webhookEnvelope, buildTeamsAlertForEvent(event, impactText), ch);
         } else if (ch.channelType === 'email' && ch.email) {
-          sent = await sendEmail(ch.email, subject, deliveryTextFor('email'), unsubscribeUrlFor(ch, 'alerts'), undefined, buildAlertEmailForEvent(event, impactText));
+          nonCappedChannelAttempted = true;
+          sent = await sendEmail(ch.email, subject, deliveryTextFor('email'), unsubscribeUrlFor(ch, 'alerts'), undefined, buildAlertEmailForEvent(event, impactText), engagementTagsFor(ch, 'alert'));
         } else if (ch.channelType === 'webhook' && ch.webhookEnvelope) {
-          sent = await sendWebhook(rule.userId, ch.webhookEnvelope, shapeEventForWebhook(event), ch.webhookSecret, ch);
+          const slot = await tryReserveRelayWebhookSlot(rule.userId, userTier);
+          if (!slot.allowed) {
+            webhookCapReached = true;
+            console.log(`[relay] Webhook daily cap reached for ${rule.userId} (limit=${slot.limit}, tier=${userTier})`);
+          } else {
+            nonCappedChannelAttempted = true;
+            sent = await sendWebhook(rule.userId, ch.webhookEnvelope, shapeEventForWebhook(event), ch.webhookSecret, ch);
+          }
         } else if (ch.channelType === 'web_push' && ch.endpoint && ch.p256dh && ch.auth) {
+          nonCappedChannelAttempted = true;
           // Web push carries short payloads (Chrome caps at ~4KB and
           // auto-truncates longer ones anyway). Use title + first line
           // of the formatted text as the body; the click URL points
@@ -2649,6 +3088,7 @@ async function deliverToRules(event, outcome) {
         }
         if (sent) deliveredChannels.push(ch.channelType);
       } catch (err) {
+        nonCappedChannelAttempted = true;
         console.warn(`[relay] Delivery error for ${rule.userId}/${ch.channelType}:`, err instanceof Error ? err.message : String(err));
       }
     }
@@ -2656,6 +3096,8 @@ async function deliverToRules(event, outcome) {
       reachedUsers.add(rule.userId);
       bump('sent');
       await noteSentAlertForEvent(rule.userId, event, deliveredChannels);
+    } else if (webhookCapReached && !nonCappedChannelAttempted) {
+      bump('webhookCapReached');
     } else {
       bump('sendFailed');
     }
@@ -2772,6 +3214,8 @@ module.exports = {
   sendTelegram,
   // Exported so the signing suite drives the real delivery path.
   sendWebhook,
+  getUserWebhookDailyLimit,
+  tryReserveRelayWebhookSlot,
   checkDedup,
   upstashDedupSetNx,
   eventMatchesCountryScope,
@@ -2834,4 +3278,5 @@ module.exports = {
   CHANNELS_FETCH_RETRY_MAX,
   RULES_FETCH_RETRY_MAX,
   EVENT_QUEUE_KEY,
+  processTripwireTriggeredEvent,
 };

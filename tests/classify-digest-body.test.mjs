@@ -7,9 +7,15 @@ import vm from 'node:vm';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const helpers = require('../scripts/lib/classify-digest-request.cjs');
+const {
+  POOL_CLASSIFIED_TTL_SECONDS,
+  poolClassifiedDayKey,
+  poolClassifiedField,
+} = require('../scripts/lib/digest-stale-gate.cjs');
 const { reachesRealtimeRules, reachesLocalRules } = require('../scripts/lib/news-story-key.cjs');
 const { isRunningTally } = require('../shared/running-tally.js');
 const { isLiveBlogTopicHeader } = require('../shared/live-blog-topic.js');
+const { isNonEventAlertHeadline } = require('../shared/non-event-alert.js');
 const source = readFileSync(new URL('../scripts/ais-relay.cjs', import.meta.url), 'utf8');
 const start = source.indexOf('async function seedClassifyForVariant');
 const end = source.indexOf('\nasync function seedClassify()', start);
@@ -36,7 +42,8 @@ function loadVariant(url, observedErrors, { timeoutMs, digests = [], pools = [],
     readObservedPublishers: async () => new Map(), crossWordingFamilies: async () => new Map(),
     // #10976: a cached critical label goes through the publish path; by
     // default it scores 0 and publishes nothing.
-    reachesRealtimeRules, reachesLocalRules, isRunningTally, isLiveBlogTopicHeader, upstashSetNx: async () => true,
+    reachesRealtimeRules, reachesLocalRules, isRunningTally, isLiveBlogTopicHeader, isNonEventAlertHeadline, upstashSetNx: async () => true,
+    POOL_CLASSIFIED_TTL_SECONDS, poolClassifiedDayKey, poolClassifiedField,
     shouldDropRelaySourceForTier: () => false, RELAY_GATES_READY: false, RELAY_TIER4_SOURCES: new Set(),
     relayComputeImportanceScore: () => 0, newsAlertClaimKey: () => '', NEWS_STORY_DEDUP_TTL_SECONDS: 86_400,
     matchCountryNamesInText: () => [], countriesNamedInHeadline: () => [],
@@ -245,12 +252,14 @@ test('a running total labelled critical alerts as high, fresh or cached, and a n
   t.after(() => { server.closeAllConnections(); server.close(); });
   const url = `http://127.0.0.1:${server.address().port}/digest`;
   const tally = 'Israeli strikes kill 16 schoolchildren so far this month, Gaza ministry says';
+  const periodicRate = '[Nearly 1,000 Civilians Killed Monthly in Sudan';
+  const multiDayRecap = 'Russian attacks on Kyiv kill 19, injure about 160 over past three days';
   const cachedTally = 'Gaza death toll rises to 74,736 as Israeli aggression continues';
   const attack = 'Israeli strike on Gaza school shelter kills 14, civil defence says';
   const published = new Map();
   const meta = { source: 'Guardian World', publishedAt: Date.now(), corroborationCount: 1, link: '' };
   await bounded(loadVariant(url, [], { upstashPipeline: async commands => commands.map(() => ({ result: 'OK' })), extra: {
-    buildClassifyCandidateMap: () => new Map([[tally, meta], [cachedTally, meta], [attack, meta]]),
+    buildClassifyCandidateMap: () => new Map([[tally, meta], [periodicRate, meta], [multiDayRecap, meta], [cachedTally, meta], [attack, meta]]),
     classifyCacheKey: title => `label:${title}`,
     upstashMGet: async keys => keys.map(key => (key === `label:${cachedTally}` ? JSON.stringify({ level: 'critical', category: 'conflict' }) : null)),
     upstashSet: async () => true,
@@ -263,6 +272,8 @@ test('a running total labelled critical alerts as high, fresh or cached, and a n
     CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
   } })('full', new Set()));
   assert.equal(published.get(tally), 'high', 'a fresh running total');
+  assert.equal(published.get(periodicRate), 'high', 'a periodic monthly casualty rate');
+  assert.equal(published.get(multiDayRecap), 'high', 'a multi-day cumulative recap');
   assert.equal(published.get(cachedTally), 'high', 'a cached running total');
   assert.equal(published.get(attack), 'critical', 'a new attack');
 });
@@ -292,6 +303,48 @@ test('a live-blog header that names no event alerts as high, and a live update w
   } })('full', new Set()));
   assert.equal(published.get(header), 'high', 'a live-blog header');
   assert.equal(published.get(update), 'critical', 'a live update reporting an attack');
+});
+
+test('non-event wrappers (recaps, video clips, archive slugs, opinion URLs) alert as high while new attacks stay critical', async t => {
+  const server = http.createServer((_req, response) => response.end('{"categories":{}}'));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const url = `http://127.0.0.1:${server.address().port}/digest`;
+  const monthlyTally = '17 Children Martyred in Gaza This Month';
+  const recap = 'Afternoon recap: Israel kills 9 in Gaza, threatens to displace 1 million';
+  const video = 'Watch: Israeli attack on residential building in Gaza City wounds children - Middle East Eye';
+  const slug = 'two-oil-tankers-hit-sea-mines-strait-of-hormuz-catch-fire-iran-frees-vessels Archives - TV ONE USA';
+  const opinionUrlTitle = 'Why nuclear escalation looms over the strait';
+  const attack = 'Missiles strike refinery in southern port, killing 12';
+  const published = new Map();
+  const baseMeta = { source: 'Jordan News', publishedAt: Date.now(), corroborationCount: 1, link: 'https://www.jordannews.jo/story/1' };
+  await bounded(loadVariant(url, [], { upstashPipeline: async commands => commands.map(() => ({ result: 'OK' })), extra: {
+    buildClassifyCandidateMap: () => new Map([
+      [monthlyTally, baseMeta],
+      [recap, baseMeta],
+      [video, baseMeta],
+      [slug, baseMeta],
+      [opinionUrlTitle, { ...baseMeta, link: 'https://example.com/opinion/nuclear-escalation' }],
+      [attack, baseMeta],
+    ]),
+    classifyCacheKey: title => `label:${title}`,
+    upstashMGet: async keys => keys.map(() => null),
+    upstashSet: async () => true,
+    classifyFetchLlm: async chunk => chunk.map((_t, i) => ({ i, l: 'critical', c: 'conflict' })),
+    publishNotificationEvent: async event => { published.set(event.payload.title, event.severity); },
+    threatSummaryCountries: () => [],
+    relayComputeImportanceScore: level => (level === 'critical' ? 88 : 70), newsAlertClaimKey: () => 'news-story:realtime:x',
+    RELAY_RECENCY_MS: 900_000, recordAlertLatency() {}, alertLatency: () => ({}), observeJevShadow: async () => null,
+    CLASSIFY_VALID_LEVELS: ['critical', 'high', 'medium', 'low', 'info'], CLASSIFY_VALID_CATEGORIES: ['conflict'],
+    CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
+  } })('full', new Set()));
+  assert.equal(published.get(monthlyTally), 'high', 'monthly casualty tally');
+  assert.equal(published.get(recap), 'high', 'afternoon recap');
+  assert.equal(published.get(video), 'high', 'video wrapper');
+  assert.equal(published.get(slug), 'high', 'URL-slug archive');
+  assert.equal(published.get(opinionUrlTitle), 'high', 'opinion URL path');
+  assert.equal(published.get(attack), 'critical', 'fresh breaking strike');
 });
 
 test('the revocation read keeps a multi-byte URL whole when the network splits it (#10978)', async t => {
@@ -345,4 +398,79 @@ test('an idle body settles when the existing request timeout destroys the stream
   const classify = loadVariant(`http://127.0.0.1:${server.address().port}/digest`, errors, { timeoutMs: 30 });
   assert.equal((await bounded(classify('full', new Set()))).fetchFailed, true);
   assert.ok(errors.includes('ECONNRESET'));
+});
+
+test('records classified English alert-pool headlines in the 7-day pre-classifier audit ledger (#11492)', async t => {
+  const server = http.createServer((_req, response) => response.end('{"categories":{}}'));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const url = `http://127.0.0.1:${server.address().port}/digest`;
+  const pipelineCalls = [];
+  const warmKey = 'classify:alert-pool-warm:v3:full';
+  const poolMedium = 'Central bank holds rates steady after inflation slows';
+  const poolOtherLang = 'La banque centrale maintient ses taux';
+  const servedHigh = 'Tanker struck near port';
+  const meta = { source: 'Reuters World', publishedAt: Date.now(), corroborationCount: 1, link: '' };
+  await bounded(loadVariant(url, [], {
+    upstashGet: async () => ({ items: [{ title: poolMedium }, { title: poolOtherLang }] }),
+    upstashPipeline: async commands => {
+      pipelineCalls.push(commands);
+      return commands.map(([cmd, key]) => {
+        if (cmd === 'SMEMBERS') return { result: [] };
+        if (cmd === 'GET' && key === warmKey) return { result: JSON.stringify({ recordedAt: Date.now() - 8 * 3_600_000, backlog: [] }) };
+        return { result: 'OK' };
+      });
+    },
+    extra: {
+      buildClassifyCandidateMap: () => new Map([
+        [servedHigh, meta],
+        [poolMedium, { ...meta, fromPool: true }],
+        [poolOtherLang, { ...meta, fromPool: true, otherLanguage: true }],
+      ]),
+      classifyCacheKey: title => `label:${title}`,
+      upstashMGet: async keys => keys.map(() => null),
+      upstashSet: async () => true,
+      classifyFetchLlm: async chunk => chunk.map((t, i) => ({ i, l: t === servedHigh ? 'high' : 'medium', c: 'economic' })),
+      threatSummaryCountries: () => [],
+      observeJevShadow: async () => null,
+      CLASSIFY_VALID_LEVELS: ['critical', 'high', 'medium', 'low', 'info'], CLASSIFY_VALID_CATEGORIES: ['economic'],
+      CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
+    },
+  })('full', new Set()));
+
+  const ledgerWrite = pipelineCalls.find(cmds => cmds[0]?.[0] === 'HSET' && String(cmds[0]?.[1]).startsWith('shadow:alert-pool-classified:v1:'));
+  assert.ok(ledgerWrite, 'writes pool-classified ledger hash');
+  assert.deepEqual([...ledgerWrite[0].slice(2)], [
+    poolClassifiedField(poolMedium),
+    JSON.stringify({ t: poolMedium, l: 'medium' }),
+  ]);
+  assert.deepEqual([...ledgerWrite[1]], ['EXPIRE', ledgerWrite[0][1], POOL_CLASSIFIED_TTL_SECONDS]);
+
+  // A null or per-command error result from upstashPipeline must log a warning.
+  const warnings = [];
+  await bounded(loadVariant(url, [], {
+    upstashGet: async () => ({ items: [{ title: poolMedium }] }),
+    upstashPipeline: async commands => {
+      if (commands[0]?.[0] === 'HSET') return [{ result: 1 }, { error: 'ERR expire failed' }];
+      return commands.map(([cmd, key]) => {
+        if (cmd === 'SMEMBERS') return { result: [] };
+        if (cmd === 'GET' && key === warmKey) return { result: JSON.stringify({ recordedAt: Date.now() - 8 * 3_600_000, backlog: [] }) };
+        return { result: 'OK' };
+      });
+    },
+    extra: {
+      console: { log() {}, warn: (...args) => warnings.push(args.join(' ')) },
+      buildClassifyCandidateMap: () => new Map([[poolMedium, { ...meta, fromPool: true }]]),
+      classifyCacheKey: title => `label:${title}`,
+      upstashMGet: async keys => keys.map(() => null),
+      upstashSet: async () => true,
+      classifyFetchLlm: async chunk => chunk.map((_t, i) => ({ i, l: 'medium', c: 'economic' })),
+      threatSummaryCountries: () => [],
+      observeJevShadow: async () => null,
+      CLASSIFY_VALID_LEVELS: ['critical', 'high', 'medium', 'low', 'info'], CLASSIFY_VALID_CATEGORIES: ['economic'],
+      CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
+    },
+  })('full', new Set()));
+  assert.ok(warnings.some(line => line.includes('pool audit ledger write unconfirmed')));
 });

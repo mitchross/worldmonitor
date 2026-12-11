@@ -1,4 +1,3 @@
-import { motion } from 'motion/react';
 import { Check } from 'lucide-react';
 import { CardLinkArrow, cardLinkFocusRing } from './CardLink';
 import { t } from '../i18n';
@@ -33,13 +32,7 @@ const AGENT_RESOURCES = [
 export const Agents = () => (
   <section id="agents" className="py-24 px-6 border-t border-wm-border">
     <div className="max-w-6xl mx-auto grid md:grid-cols-2 gap-12 items-center">
-      <motion.div
-        initial={false}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, margin: '-60px' }}
-        transition={{ duration: 0.5 }}
-        className="min-w-0"
-      >
+      <div className="min-w-0">
         <div className="font-mono text-xs text-wm-muted mb-3">{t('welcome.agents.eyebrow')}</div>
         <h2 className="text-3xl md:text-5xl font-display font-medium tracking-tight mb-6">{t('welcome.agents.title')}</h2>
         <p className="text-wm-muted mb-6">{t('welcome.agents.sub', { ...depthProofStats, ...copyStats })}</p>
@@ -66,7 +59,7 @@ export const Agents = () => (
               >
                 <span className="min-w-0">
                   <span className="block font-medium text-wm-text">{label ?? t(`welcome.agents.resources.${key}`)}</span>
-                  <span className="block truncate font-mono text-xs text-wm-muted">{display}</span>
+                  <span className="block font-mono text-xs text-wm-muted wrap-anywhere">{display}</span>
                 </span>
                 <CardLinkArrow className="shrink-0 text-wm-green" />
               </a>
@@ -83,7 +76,7 @@ export const Agents = () => (
               className={`flex items-center gap-2 px-4 py-2.5 text-wm-muted hover:text-wm-text hover:bg-wm-bg/60 transition-colors ${i > 0 ? 'border-t border-wm-border' : ''}`}
             >
               <span className="text-wm-green" aria-hidden="true">$</span>
-              <span className="truncate">{cmd}</span>
+              <span className="min-w-0 leading-snug wrap-anywhere">{cmd}</span>
             </a>
           ))}
         </div>
@@ -94,14 +87,8 @@ export const Agents = () => (
         >
           {t('welcome.agents.cta')}
         </a>
-      </motion.div>
-      <motion.div
-        initial={false}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, margin: '-60px' }}
-        transition={{ duration: 0.5, delay: 0.1 }}
-        className="min-w-0 bg-wm-card border border-wm-border rounded-xl overflow-hidden"
-      >
+      </div>
+      <div className="min-w-0 bg-wm-card border border-wm-border rounded-xl overflow-hidden">
         <div className="flex items-center px-4 h-10 border-b border-wm-border bg-wm-bg">
           <span className="font-mono text-xs text-wm-muted">{t('welcome.agents.termTitle')}</span>
         </div>
@@ -119,10 +106,10 @@ export const Agents = () => (
           </p>
           <p className="text-wm-text mb-2"><span className="text-wm-green" aria-hidden="true">✓</span> {t('welcome.agents.termAnswer')}</p>
           <p>
-            <a href="/docs/documentation" className="text-wm-green hover:text-green-300 transition-colors">{t('welcome.agents.termDocs')}</a>
+            <a href="/docs/mcp-tools-reference" className="text-wm-green hover:text-green-300 transition-colors">{t('welcome.agents.termDocs')}</a>
           </p>
         </div>
-      </motion.div>
+      </div>
     </div>
   </section>
 );

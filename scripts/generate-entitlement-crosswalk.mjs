@@ -170,6 +170,8 @@ const MAP = [
   [/:\/api\/supply-chain\/v1\/(get-country-chokepoint-index|get-bypass-options)$/, { cap: 'supplychain.chokepoints' }],
   [/:\/api\/supply-chain\/v1\/(get-route-explorer-lane|get-route-impact)$/,        { cap: 'supplychain.routes' }],
   [/:\/api\/supply-chain\/v1\/(get-country-cost-shock|get-multi-sector-cost-shock|get-sector-dependency|get-country-products)$/, { cap: 'supplychain.costshock' }],
+  // The energy shock scenario is the model get-country-cost-shock reports from.
+  [/:\/api\/intelligence\/v1\/compute-energy-shock$/,                              { cap: 'supplychain.costshock' }],
   // Gated in the #6436-#6449 pass. Four distinct capabilities rather than
   // folding them into their domain neighbours: each is its own seeded dataset
   // with its own methodology page, and collapsing them would hide four newly
@@ -192,6 +194,7 @@ const MAP = [
   [/:\/api\/v2\/shipping\//,                              { cap: 'shipping.routes' }],
   [/:\/api\/mcp-proxy$/,                                  { cap: 'mcp.access', note: 'outbound proxy' }],
   [/:\/api\/chat-analyst$/,                               { cap: 'analyst.chat' }],
+  [/:\/api\/investigations\/v1\/(subscribe-investigation-tripwire|vote-investigation|pin-investigation|get-investigation-user-state)$/, { cap: 'investigations.actions' }],
 
   // ---- layers
   // Effective enforcement only. isLayerEntitled(): 'locked' blocks free users;
@@ -247,6 +250,8 @@ const SITE_MAP = [
   [/api\/me\/entitlement\.ts/,               { exclude: 'entitlement read endpoint — reports state, gates nothing' , preds: ['isCallerPremium'] }],
   [/convex\/notificationChannels\.ts/,        { cap: 'notifications.channels' , preds: ['tier'] }],
   [/convex\/alertRules\.ts/,                  { cap: 'alerts.rules' , preds: ['tier'] }],
+  [/convex\/investigations\.ts/,              { cap: 'investigations.actions', note: 'requires tier>=1 for tripwire subscription, voting, and Discovery Drop target resolution', preds: ['tier'] }],
+  [/convex\/userPreferences\.ts/,             { cap: 'investigations.actions', note: 'requires tier>=1 for pinned investigation preferences', preds: ['tier'] }],
   [/api\/notification-channels\.ts/,          { cap: 'notifications.channels' , preds: ['tier'] }],
   [/api\/widget-agent\.ts/,                   { cap: 'widgets.custom' , preds: ['tier'] }],
   [/summarize-article\.ts/,                   { cap: 'news.summarization' , preds: ['requiresPremium','resolvePremiumCallerIdentity'] }],
@@ -269,6 +274,7 @@ const SITE_MAP = [
   [/gates\/export/,                           { cap: 'export.data' , preds: ['dataExport'] }],
   [/analysis-framework-store\.ts/,            { cap: 'analysis.frameworks' , preds: ['hasPremiumAccess'] }],
   [/correlation-engine\/engine\.ts/,          { cap: 'correlation.llm' , preds: ['hasPremiumAccess'] }],
+  [/convex\/followedBeats\.ts/, { cap: 'limits.followed_beats', note: 'free 1 beat, Pro all 6 (shared/beats.ts)' , preds: ['tier'] }],
   [/followedCountries/,    { cap: 'limits.followed_countries' , preds: ['tier'] }],
   [/search-manager\.ts/,                      { cap: 'aviation.data', note: 'callsign search' }], // NOTE: matches no current gate
   [/ChatAnalystPanel|chat-analyst/,           { cap: 'analyst.chat', preds: ['resolvePremiumCallerIdentity'] }],
@@ -357,14 +363,17 @@ const SITE_BASELINE = {
   "convex/companyMonitoring/_shared.ts::tier": 1,
   "convex/companyMonitoring/accounts.ts::tier": 1,
   "convex/embedKeys.ts::embedAccess": 1,
+  "convex/followedBeats.ts::tier": 2,
   "convex/followedCountries.ts::tier": 2,
   "convex/http.ts::apiAccess": 1,
   "convex/http.ts::mcpAccess": 1,
   "convex/http.ts::tier": 3,
+  "convex/investigations.ts::tier": 2,
   "convex/mcpProTokens.ts::tier": 1,
   "convex/payments/billing.ts::apiAccess": 1,
-  "convex/payments/billing.ts::tier": 1,
+  "convex/payments/billing.ts::tier": 3,
   "convex/teamDashboards.ts::tabFocus": 2,
+  "convex/userPreferences.ts::tier": 1,
   "server/_shared/country-history-access.ts::tier": 1,
   "server/_shared/desktop-key-principal.ts::apiAccess": 2,
   "server/_shared/desktop-key-principal.ts::desktopKeyAccess": 1,

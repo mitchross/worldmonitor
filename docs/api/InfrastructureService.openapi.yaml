@@ -822,7 +822,7 @@ paths:
                   in: query
                   description: |-
                     Registered bootstrap keys, for example insights. Repeat the parameter for
-                     several fast/slow keys. Omit when using tier.
+                     several fast, slow, or slow-sized on-demand keys. Omit when using tier.
                   required: false
                   style: form
                   explode: true
@@ -1381,14 +1381,17 @@ paths:
                                 "protocol":
                                     - "label": "example"
                                       "percentage": 42.5
-                                "topTargetLocations":
+                                "topLayer7TargetLocations":
                                     - "countryCode": "US"
                                       "countryName": "US"
                                       "latitude": 40.7128
                                       "longitude": -74.006
                                       "percentage": 42.5
-                                "vector":
-                                    - "label": "example"
+                                "topTargetLocations":
+                                    - "countryCode": "US"
+                                      "countryName": "US"
+                                      "latitude": 40.7128
+                                      "longitude": -74.006
                                       "percentage": 42.5
                             schema:
                                 $ref: '#/components/schemas/ListInternetDdosAttacksResponse'
@@ -2090,14 +2093,14 @@ components:
                         maxItems: 100
                         description: |-
                             Registered bootstrap keys, for example insights. Repeat the parameter for
-                             several fast/slow keys. Omit when using tier.
+                             several fast, slow, or slow-sized on-demand keys. Omit when using tier.
                     maxItems: 100
             description: |-
                 GetBootstrapDataRequest selects a fixed tier or registered bootstrap keys.
                  Exactly one selector is required: use tier OR keys, never both.
-                 Several keys are accepted when every key belongs to the fast or slow tier;
-                 an on-demand key must be requested alone. Empty, unknown and mixed
-                 selectors return HTTP 400.
+                 Several keys are accepted when every key belongs to the fast, slow, or
+                 slow-sized on-demand set; large on-demand keys must be requested alone.
+                 Empty, unknown and mixed selectors return HTTP 400.
         GetBootstrapDataResponse:
             type: object
             properties:
@@ -2280,6 +2283,10 @@ components:
                     type: string
                     description: ISO 8601 end of the data window.
                 topTargetLocations:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/DdosLocationHit'
+                topLayer7TargetLocations:
                     type: array
                     items:
                         $ref: '#/components/schemas/DdosLocationHit'

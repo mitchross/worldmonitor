@@ -13,6 +13,7 @@ import { getClientRateLimitKey, hasCloudflareTransitProof } from '../_client-ip.
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../_sentry-edge.js';
 import { redisPipeline as rawRedisPipeline } from '../_upstash-json.js';
+import { markMcpEligibleUserInRedis } from '../_mcp-eligible-user';
 import { resolveAccountMcpBudget, resolveMcpBudget, type McpBudget } from './quota';
 import { checkBurst } from '../../server/_shared/api-key-rate-limit';
 import {
@@ -48,14 +49,17 @@ import { emitMcpRateLimitHit } from './telemetry';
 import { FREE_ACCOUNT_CALLS_PER_DAY } from './upgrade-constants';
 import {
   API_PLAN_REQUIRED_MESSAGE,
+  API_PLAN_REQUIRED_NEXT_STEP,
+  API_PLAN_REQUIRED_NO_PRO_NEXT_STEP,
   HANDSHAKE_NO_ACCOUNT_NEXT_STEP,
   PAYMENT_FAILED_MCP_MESSAGE,
+  START_UPGRADE_NO_ACCOUNT_NEXT_STEP,
   SUBSCRIPTION_LAPSED_MESSAGE,
   buildMcpStructuredDenial,
   type McpStaticDenialReason,
 } from './upgrade';
 import { relayApiStarterSwitchPreview, relayMcpCheckout } from './checkout';
-import { connectInstruction } from './host-policy';
+import { connectInstruction, isChatGptHost } from './host-policy';
 
 // ---------------------------------------------------------------------------
 // Rate limiters
@@ -225,6 +229,7 @@ export const PRODUCTION_DEPS: McpHandlerDeps = {
   redisPipeline: (commands, timeoutMs, raw = true) => rawRedisPipeline(commands, timeoutMs, raw),
   createCheckout: (input) => relayMcpCheckout(input),
   previewApiStarterSwitch: (input) => relayApiStarterSwitchPreview(input),
+  markMcpEligibleUser: markMcpEligibleUserInRedis,
 };
 
 // ---------------------------------------------------------------------------
@@ -307,9 +312,15 @@ export function mcpAnonymousRefusalResponse(
   resourceMetadataUrl: string,
   corsHeaders: Record<string, string>,
   id: unknown = null,
-  opts?: { handshake?: boolean },
+  opts?: { handshake?: boolean; startUpgrade?: boolean },
 ): Response {
-  const nextStep = connectInstruction(req) ?? (opts?.handshake ? HANDSHAKE_NO_ACCOUNT_NEXT_STEP : undefined);
+  const startUpgradeHint = opts?.startUpgrade === true && !isChatGptHost(req);
+  const nextStep = connectInstruction(req)
+    ?? (startUpgradeHint
+      ? START_UPGRADE_NO_ACCOUNT_NEXT_STEP
+      : opts?.handshake
+        ? HANDSHAKE_NO_ACCOUNT_NEXT_STEP
+        : undefined);
   return mcpStructuredDenialResponse('no-account', resourceMetadataUrl, corsHeaders, id, {
     message: 'Sign-in required. Connect with OAuth (your client opens World Monitor sign-in; a free account works) '
       + 'or send an API key in the X-WorldMonitor-Key header.',
@@ -452,7 +463,7 @@ export async function resolveAuthContext(
   resourceMetadataUrl: string,
   corsHeaders: Record<string, string>,
   id: unknown = null,
-  opts?: { handshake?: boolean },
+  opts?: { handshake?: boolean; startUpgrade?: boolean },
 ): Promise<AuthResolution | AuthResolutionRejected> {
   const authHeader = req.headers.get('Authorization') ?? '';
   if (authHeader.startsWith('Bearer ')) {
@@ -780,6 +791,9 @@ async function checkMcpEntitlementGate(
   // REST and with every other member) whatever API_RATE_LIMIT_ENFORCE says,
   // and its burst is the account's.
   const accountBudget = resolveAccountMcpBudget(ent?.account);
+  const resolvedTier = typeof ent?.features?.tier === 'number' && Number.isFinite(ent.features.tier)
+    ? ent.features.tier
+    : 0;
   const passed = (): McpPreCheckResult => ({
     ok: true,
     budget: accountBudget ?? {
@@ -787,9 +801,10 @@ async function checkMcpEntitlementGate(
         ent?.features?.planLimits?.mcpCallsPerDay,
         ent?.features?.planLimits?.apiRequestsPerDay,
       ),
-      ...((ent?.features?.tier ?? 0) >= 3 ? { enterprisePlan: true as const } : {}),
+      ...(resolvedTier >= 3 ? { enterprisePlan: true as const } : {}),
     },
     burstPerMinute: accountBudget?.account?.perMinuteBurst ?? burstPerMinute,
+    tier: resolvedTier,
     ...(typeof ent?.planKey === 'string' ? { planKey: ent.planKey } : {}),
     // #10451: only an explicit true grants it; a missing field is a plan without it.
     ...(ent?.features?.travelRiskAssessment === true ? { travelRiskAssessment: true as const } : {}),
@@ -814,10 +829,16 @@ async function checkMcpEntitlementGate(
   ) {
     return {
       ok: false,
+      apiPlanRequired: true,
+      hasProMcpAccess: !gate,
+      tier: resolvedTier,
+      ...(typeof ent?.planKey === 'string' ? { planKey: ent.planKey } : {}),
       response: mcpStructuredDenialResponse('upgrade-required', resourceMetadataUrl, corsHeaders, id, {
         code: -32002,
         status: 403,
         message: API_PLAN_REQUIRED_MESSAGE,
+        nextStep: !gate ? API_PLAN_REQUIRED_NEXT_STEP : API_PLAN_REQUIRED_NO_PRO_NEXT_STEP,
+        extraData: { recommendedPlan: 'api_starter' },
       }),
     };
   }
@@ -830,7 +851,14 @@ async function checkMcpEntitlementGate(
   // uses the downstream 403/-32002 billing envelope in dispatch.
   if (gate.kind === 'billing_verification') {
     const billingDenial = getMcpBillingVerificationDenial(ent, corsHeaders, id);
-    if (billingDenial) return { ok: false, response: billingDenial };
+    if (billingDenial) {
+      return {
+        ok: false,
+        tier: resolvedTier,
+        ...(typeof ent?.planKey === 'string' ? { planKey: ent.planKey } : {}),
+        response: billingDenial,
+      };
+    }
     // #6716 F10: reaching here means the gate classified a billing state that
     // `ent` alone cannot render — in practice `unverifiableEntitlementDenial`,
     // returned when the entitlement backend is unconfigured and getEntitlements
@@ -851,6 +879,7 @@ async function checkMcpEntitlementGate(
       burstPerMinute,
       freeAccountAllowance: true,
       ...(gate.paymentFailed ? { paymentFailed: true as const } : {}),
+      tier: 0,
       // A confirmed lapse keeps its old paid plan key on the row, but the
       // caller is on the free allowance now, so it is upgraded as free.
       planKey: 'free',
@@ -861,6 +890,8 @@ async function checkMcpEntitlementGate(
   // malformed shape) must not inherit the free allowance.
   return {
     ok: false,
+    tier: resolvedTier,
+    ...(typeof ent?.planKey === 'string' ? { planKey: ent.planKey } : {}),
     response: mcpStructuredDenialResponse('upgrade-required', resourceMetadataUrl, corsHeaders, id, {
       code: -32002,
       status: 403,

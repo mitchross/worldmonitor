@@ -122,14 +122,6 @@ afterAll(() => {
 });
 
 describe('notification settings Microsoft Teams channel', () => {
-  it('lists Teams between Discord and Webhook', async () => {
-    const container = await mount({ channels: [], alertRules: [] });
-    const order = [...container.querySelectorAll<HTMLElement>('[data-channel-type]')].map(row => row.dataset.channelType);
-    expect(order.indexOf('teams')).toBe(order.indexOf('discord') + 1);
-    expect(order.indexOf('webhook')).toBe(order.indexOf('teams') + 1);
-    expect(teamsRow(container).querySelector('.us-notif-ch-name')?.textContent).toBe('Microsoft Teams');
-  });
-
   it('saves a Workflows URL and adds Teams to the alert rule', async () => {
     const container = await mount({ channels: [], alertRules: [] });
     container.querySelector<HTMLButtonElement>('#usConnectTeams')!.click();

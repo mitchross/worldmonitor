@@ -240,7 +240,6 @@
       "help": "Điểm bằng chứng v1 cố định cho thực phẩm, năng lượng, nhân khẩu học, công nghệ và quốc phòng. Mở rộng một dòng để kiểm tra đầu vào, nguồn gốc dữ liệu và lý do thiếu dữ liệu.",
       "loading": "Đang tải bảng điểm 5 yếu tố…",
       "unavailable": "Bảng điểm 5 yếu tố không khả dụng.",
-      "proLocked": "Nâng cấp lên PRO để xem bảng điểm khả năng phục hồi 5 yếu tố",
       "insufficient": "Dữ liệu không đủ",
       "notAvailable": "Không khả dụng",
       "noEvidence": "Không có bằng chứng nào cho trụ cột này.",
@@ -413,7 +412,9 @@
     "panelCatCommodityEcon": "Kinh tế & Thương mại",
     "panelCatHappyNews": "Tin tốt",
     "panelCatHappyPlanet": "Hành tinh & Trao tặng",
-    "embed": "Nhúng"
+    "embed": "Nhúng",
+    "searchPlaceholder": "Tìm quốc gia, chủ đề, mã, bảng…",
+    "searchMobilePlaceholder": "Tìm quốc gia, chủ đề…"
   },
   "panels": {
     "liveNews": "Tin tức Trực tiếp",
@@ -456,6 +457,7 @@
     "etfFlows": "Luồng quỹ Bitcoin",
     "stablecoins": "Stablecoin",
     "deduction": "Suy luận tình huống",
+    "mediaPerspective": "Góc nhìn truyền thông",
     "ucdpEvents": "Sự kiện Xung đột UCDP",
     "giving": "Từ thiện Toàn cầu",
     "displacement": "Người tị nạn và các chuyển dời",
@@ -608,7 +610,8 @@
         "outages": "Bật/tắt gián đoạn internet",
         "tradeRoutes": "Bật/tắt tuyến thương mại",
         "canadaRoads": "Bật/tắt lớp đường bộ Canada",
-        "canadaAlerts": "Bật/tắt lớp cảnh báo khẩn cấp cấp tỉnh của Canada"
+        "canadaAlerts": "Bật/tắt lớp cảnh báo khẩn cấp cấp tỉnh của Canada",
+        "cyberIncidents": "Bật/Tắt sự cố mạng"
       },
       "view": {
         "dark": "Chuyển sang chế độ tối",
@@ -674,7 +677,12 @@
       "flightNotFound": "Không tìm thấy vị trí trực tiếp cho {{callsign}}",
       "addPanel": "Thêm",
       "sentAlerts": "Cảnh báo được gửi cho bạn",
-      "sentAlertTime": "Được gửi {{time}}"
+      "sentAlertTime": "Được gửi {{time}}",
+      "trySearching": "Thử tìm kiếm",
+      "searchAllIntel": "Tìm trong tất cả dữ liệu",
+      "countryBrief": "Tổng quan quốc gia",
+      "oilEnergy": "Dầu mỏ và năng lượng",
+      "popularSearches": "Tìm kiếm phổ biến"
     },
     "signal": {
       "title": "PHÁT HIỆN TÌNH BÁO",
@@ -716,7 +724,6 @@
     "story": {
       "generating": "Đang tạo bài viết...",
       "close": "Đóng",
-      "shareTitle": "Chia sẻ bài viết",
       "save": "Lưu",
       "whatsapp": "WhatsApp",
       "twitter": "X",
@@ -826,74 +833,13 @@
       "freePanelLimit": "Gói miễn phí: tối đa {{max}} bảng. Nâng cấp lên PRO để không giới hạn.",
       "freeSourceLimit": "Gói miễn phí: tối đa {{max}} nguồn. Nâng cấp lên PRO để không giới hạn."
     },
-    "countryIntel": {
-      "identifying": "Đang xác định quốc gia...",
-      "locating": "Đang định vị khu vực...",
-      "instabilityIndex": "Chỉ số Bất ổn",
-      "protests": "biểu tình",
-      "militaryAircraft": "máy bay quân sự",
-      "militaryVessels": "tàu quân sự",
-      "outages": "gián đoạn mạng",
-      "earthquakes": "động đất",
-      "loadingIndex": "Đang tải chỉ số...",
-      "loadingMarkets": "Đang tải thị trường dự đoán...",
-      "generatingBrief": "Đang tạo bản tin tình báo...",
-      "cached": "Đã lưu cache",
-      "fresh": "Mới cập nhật",
-      "noMarkets": "Không tìm thấy thị trường dự đoán",
-      "predictionMarkets": "Thị trường Dự đoán",
-      "unavailable": "Tóm tắt AI không khả dụng lúc này."
-    },
     "countryBrief": {
-      "identifying": "Đang xác định quốc gia...",
-      "locating": "Đang định vị khu vực...",
-      "limitedCoverage": "Phạm vi theo dõi hạn chế",
-      "instabilityIndex": "Chỉ số Bất ổn",
-      "notTracked": "Không được theo dõi — {{country}} không có trong danh sách tier-1 của Chỉ số Không ổn định Quốc gia",
-      "intelBrief": "Bản tin Tình báo",
-      "generatingBrief": "Đang tạo bản tin tình báo...",
-      "topNews": "Tin nổi bật",
-      "activeSignals": "Tín hiệu Hoạt động",
-      "timeline": "Dòng thời gian 7 ngày",
-      "predictionMarkets": "Thị trường Dự đoán",
-      "loadingMarkets": "Đang tải thị trường dự đoán...",
-      "infrastructure": "Mức độ phơi bày Hạ tầng",
-      "briefUnavailable": "Tóm tắt AI không khả dụng lúc này.",
-      "cached": "Đã lưu cache",
-      "fresh": "Mới cập nhật",
-      "noMarkets": "Không tìm thấy thị trường dự đoán",
-      "loadingIndex": "Đang tải chỉ số...",
-      "components": {
-        "unrest": "Bất ổn",
-        "conflict": "Xung đột",
-        "security": "Hoạt động quân sự",
-        "information": "Thông tin"
-      },
-      "signals": {
-        "protests": "biểu tình",
-        "militaryAir": "máy bay quân sự",
-        "militarySea": "tàu quân sự",
-        "outages": "gián đoạn mạng",
-        "earthquakes": "động đất",
-        "displaced": "di dời",
-        "climate": "Căng thẳng khí hậu",
-        "conflictEvents": "sự kiện xung đột",
-        "activeStrikes": "đình công đang diễn ra",
-        "aviationDisruptions": "gián đoạn sân bay",
-        "gpsJammingZones": "Khu vực nhiễu định vị"
-      },
-      "timeAgo": {
-        "m": "{{count}}ph trước",
-        "h": "{{count}}g trước",
-        "d": "{{count}}ng trước"
-      },
       "infra": {
         "pipeline": "Đường ống",
         "cable": "Cáp ngầm",
         "datacenter": "Trung tâm Dữ liệu",
         "base": "Căn cứ Quân sự",
-        "nuclear": "Hạt nhân lân cận",
-        "port": "Cảng biển"
+        "nuclear": "Hạt nhân lân cận"
       }
     }
   },
@@ -974,7 +920,6 @@
     },
     "economic": {
       "indicators": "Chỉ số",
-      "gov": "Chính phủ",
       "noSpending": "Không có hợp đồng chính phủ gần đây",
       "awards": "hợp đồng",
       "noIndicatorData": "Chưa có dữ liệu chỉ báo - Federal Reserve Economic Data có thể đang tải",
@@ -1040,7 +985,20 @@
       "productionProLocked": "Nâng cấp lên PRO để xem tỷ lệ mỏ và nhà máy lọc theo quốc gia với tập trung (chỉ số tập trung nhà sản xuất) theo giai đoạn.",
       "partialTransitCoverage": "Dữ liệu quá cảnh không khả dụng: {{names}}",
       "oilPipelinesUnavailable": "Dữ liệu đường ống dầu không có sẵn",
-      "gasPipelinesUnavailable": "Dữ liệu đường ống khí không có sẵn"
+      "gasPipelinesUnavailable": "Dữ liệu đường ống khí không có sẵn",
+      "factWarning": "Cảnh báo",
+      "factTraffic": "Lưu lượng tàu so với bình thường",
+      "factCoverage": "Phạm vi sử dụng được",
+      "warningsUnavailable": "Cảnh báo không khả dụng",
+      "transitCountUnavailable": "Số lượt quá cảnh không khả dụng",
+      "coverageTimeUnavailable": "Thời gian phạm vi không khả dụng",
+      "partialCoverage": "phạm vi một phần",
+      "avg7dVsBaseline": "Trung bình 7 ngày {{avg}}/ngày so với mức cơ sở {{baseline}}/ngày",
+      "baselinePerDay": "mức cơ sở {{baseline}}/ngày",
+      "flowVsNormal": "~{{current}} mb/ngày ({{pct}}% mức bình thường {{baseline}} mb/ngày)",
+      "coverageTransits": "quá cảnh {{date}}",
+      "coverageFlow": "lưu lượng {{date}}",
+      "coverageStatus": "trạng thái {{date}}"
     },
     "tradePolicy": {
       "tariffs": "Thuế quan",
@@ -1145,7 +1103,6 @@
       "defcon": "DEFCON {{level}}",
       "updated": "Cập nhật {{timeAgo}}",
       "tensionsTitle": "Căng thẳng Địa chính trị",
-      "tensionsSource": "Căng thẳng: World Monitor tính từ các sự kiện GDELT",
       "insufficientData": "Không đủ dữ liệu",
       "evidenceStrikes": "Các cuộc tấn công được báo cáo trong 3 ngày ({{countries}}): {{value}}",
       "evidenceAirports": "Sân bay bị gián đoạn: {{value}}",
@@ -1158,13 +1115,8 @@
       "evidenceSanctions": "Lệnh trừng phạt mới của Mỹ tuần này ({{country}}): {{value}}",
       "evidenceUsual": "(thường {{value}})",
       "pizzaUnavailable": "Không có dữ liệu hoạt động của các tiệm pizza",
-      "source": "Nguồn:",
       "statusClosed": "ĐÓNG CỬA",
       "statusSpike": "ĐỘT BIẾN",
-      "statusHigh": "CAO",
-      "statusElevated": "NÂNG CAO",
-      "statusNominal": "BÌNH THƯỜNG",
-      "statusQuiet": "YÊN TĨNH",
       "justNow": "vừa xong",
       "minutesAgo": "{{m}}ph trước",
       "hoursAgo": "{{h}}g trước",
@@ -1247,9 +1199,6 @@
     "countryBrief": {
       "moreActions": "Thao tác khác",
       "shareLink": "Chia sẻ liên kết",
-      "shareStory": "Chia sẻ bài viết",
-      "printPdf": "In / PDF",
-      "exportData": "Xuất dữ liệu",
       "sources": {
         "summary": "Nguồn và khung thời gian · {{count}} nhóm",
         "note": "Khung thời gian của các nguồn khác nhau; đây không phải tổng 24 giờ.",
@@ -1283,7 +1232,15 @@
         "conflict": "Khu vực xung đột",
         "diseaseAlert": "Cảnh báo bệnh tật",
         "diseaseWarning": "Cảnh báo bệnh dịch",
-        "diseaseWatch": "Theo dõi bệnh tật"
+        "diseaseWatch": "Theo dõi bệnh tật",
+        "resilienceVeryLow": "Khả năng phục hồi: Rất thấp",
+        "resilienceLow": "Khả năng phục hồi: Thấp",
+        "resilienceModerate": "Khả năng phục hồi: Trung bình",
+        "resilienceHigh": "Khả năng phục hồi: Cao",
+        "resilienceVeryHigh": "Khả năng phục hồi: Rất cao",
+        "breakthrough": "Bước ngoặt",
+        "happyCountry": "Quốc gia hạnh phúc",
+        "instabilityScale": "Thang đo độ bất ổn định"
       },
       "layerGuide": "Hướng dẫn Lớp",
       "layerWarningTitle": "Lưu ý về hiệu suất",
@@ -1308,7 +1265,7 @@
         "techHQs": "Trụ sở Công nghệ",
         "accelerators": "Vườn ươm",
         "cloudRegions": "Vùng Đám mây",
-        "aiDataCenters": "Trung tâm Dữ liệu AI",
+        "aiDataCenters": "Các Trung tâm Dữ liệu",
         "underseaCables": "Cáp ngầm",
         "internetOutages": "Gián đoạn Internet",
         "cyberThreats": "Mối đe dọa Mạng",
@@ -1355,7 +1312,22 @@
         "canadaAlerts": "Cảnh báo Canada",
         "notamAirspace": "Hạn chế không phận NOTAM",
         "no2Activity": "Hoạt động công nghiệp",
-        "reservoirLevels": "Mực nước"
+        "reservoirLevels": "Mực nước",
+        "radiationWatch": "Giám sát bức xạ",
+        "aircraftEmergencies": "Tình huống khẩn cấp máy bay",
+        "resilienceScore": "Khả năng phục hồi quốc gia",
+        "sanctions": "Lệnh trừng phạt",
+        "miningSites": "Các địa điểm khai thác",
+        "processingPlants": "Nhà máy chế biến",
+        "commodityPorts": "Cảng hàng hóa",
+        "webcams": "Webcam trực tiếp",
+        "diseaseOutbreaks": "Bùng phát bệnh dịch",
+        "storageFacilities": "Cơ sở lưu trữ",
+        "fuelShortages": "Thiếu hụt nhiên liệu",
+        "liveTankers": "Vị trí tàu chở dầu trực tiếp",
+        "hormuzBypass": "Vượt tuyến Hormuz STS",
+        "aiLabs": "Phòng lab AI",
+        "cyberIncidents": "Sự cố Mạng"
       },
       "tooltip": {
         "earthquake": "Động đất",
@@ -1368,7 +1340,6 @@
         "protestsCount": "{{count}} cuộc biểu tình",
         "techHQsCount": "{{count}} trụ sở công nghệ",
         "techEventsCount": "{{count}} sự kiện công nghệ",
-        "dataCentersCount": "{{count}} trung tâm dữ liệu",
         "underseaCable": "Cáp ngầm",
         "pipeline": "Đường ống",
         "conflictZone": "Vùng Xung đột",
@@ -1379,7 +1350,6 @@
         "advisory": "Cảnh báo",
         "repairShip": "Tàu Sửa chữa",
         "internetOutage": "Gián đoạn Internet",
-        "medium": "trung bình",
         "news": "Tin tức",
         "undisclosed": "Không công bố",
         "stake": "cổ phần",
@@ -1389,7 +1359,81 @@
         "lastMonth": "tháng trước",
         "sourceUnhcrOdp": "Nguồn: Cổng dữ liệu hoạt động của UNHCR",
         "displaced": "người phải rời bỏ nơi ở",
-        "sourceIdmc": "Nguồn: IDMC"
+        "sourceIdmc": "Nguồn: IDMC",
+        "forecastTrack": "Đường đi dự báo",
+        "pastTrack": "Đường đi trước đây",
+        "forecastCone": "Nón dự báo độ không chắc chắn",
+        "notObservedFootprint": "Không phải vết bão quan sát được",
+        "imdCyclone": "Bão theo IMD",
+        "forecastWindRadii": "Bán kính gió dự báo {{threshold}} kt",
+        "imdSource": "Bộ Khí tượng Ấn Độ · không phải vết quan sát được",
+        "vsBaseline": "{{delta}} so với đường cơ sở",
+        "notamClosure": "ĐÓNG CỬA NOTAM",
+        "noNo2Region": "Không có vùng theo dõi hoạt động NO2",
+        "plantTypes": {
+          "smelter": "Nhà máy luyện kim",
+          "refinery": "Nhà máy tinh luyện",
+          "separation": "Nhà máy tách chiết",
+          "processing": "Nhà máy chế biến"
+        },
+        "gpsJamming": "Nhiễu GPS",
+        "trafficAnomaly": "Bất thường giao thông",
+        "positiveEvent": "Sự kiện tích cực",
+        "happiness": "Hạnh phúc",
+        "noCiiData": "Không có dữ liệu bất ổn định quốc gia",
+        "noResilienceData": "Không có dữ liệu khả năng phục hồi",
+        "insufficientData": "Dữ liệu không đủ",
+        "lowConfidence": "Độ tin cậy thấp",
+        "outsideHeadlineRanking": "Ngoài bảng xếp hạng chính",
+        "visualBand": "Mức hình ảnh",
+        "apiLevel": "Mức API",
+        "renewable": "Tái tạo",
+        "resolution": "Độ phân giải",
+        "webcam": "Webcam",
+        "parties": "Các bên",
+        "casualties": "Thương vong",
+        "escalation": "Leo thang: {{score}}/5",
+        "usniInPort": "trong cảng, theo USNI",
+        "usniApprox": "xấp xỉ, theo USNI",
+        "activity": "Hoạt động",
+        "ddosTarget": "Mục tiêu DDoS: {{country}}",
+        "attackTrafficShare": "{{share}} lưu lượng tấn công",
+        "wildfire": "Cháy rừng",
+        "fire": "Cháy",
+        "brightness": "Độ sáng",
+        "versus": "{{a}} so với {{b}}",
+        "displacement": "Di dời",
+        "refugees": "Người tị nạn",
+        "level": "Mức",
+        "launchFrequency": "Tần suất phóng",
+        "avgDelay": "trung bình {{minutes}} phút",
+        "noUcdpData": "Không tìm thấy dữ liệu UCDP.",
+        "historyLoadFailed": "Không thể tải lịch sử.",
+        "namedFinancialCenter": "trung tâm tài chính {{name}}",
+        "basesCount_other": "{{value}} căn cứ",
+        "cases_other": "{{value}} trường hợp",
+        "sourcesReporting_other": "{{value}} nguồn báo cáo",
+        "webcamsCount_other": "{{value}} webcam",
+        "conflictEventsCount_other": "{{value}} sự kiện xung đột",
+        "fatalitiesCount_other": "{{value}} ca tử vong",
+        "climateTypes": {
+          "warm": "Bất thường ấm",
+          "cold": "Bất thường lạnh",
+          "wet": "Bất thường ẩm",
+          "dry": "Bất thường khô",
+          "mixed": "Bất thường hỗn hợp"
+        },
+        "renewableTypes": {
+          "solar": "Năng lượng mặt trời",
+          "wind": "Năng lượng gió",
+          "hydro": "Thủy điện",
+          "geothermal": "Địa nhiệt"
+        },
+        "recoveryStatus": {
+          "recovered": "Đã phục hồi",
+          "recovering": "Đang phục hồi",
+          "stabilized": "Đã ổn định"
+        }
       },
       "layerHelp": {
         "title": "Hướng dẫn Lớp Bản đồ",
@@ -1420,7 +1464,7 @@
           "techHQs": "Trụ sở các công ty công nghệ lớn",
           "techAccelerators": "Vị trí Y Combinator, Techstars, 500 Startups",
           "infraCables": "Cáp quang ngầm chính (xương sống internet)",
-          "infraDatacenters": "Cụm tính toán AI >=10.000 GPU",
+          "infraDatacenters": "Các khu học tập AI có ít nhất 10.000 GPU, hiển thị dưới dạng các vòng tròn màu tím được xếp theo công suất điện. Bản đồ WebGL cũng hiển thị mọi trung tâm dữ liệu khác mà chúng tôi có vị trí",
           "infraOutages": "Mất kết nối internet và gián đoạn dịch vụ",
           "naturalEventsTech": "Động đất, bão, cháy (có thể ảnh hưởng trung tâm dữ liệu)",
           "weatherAlerts": "Cảnh báo thời tiết nghiêm trọng chính thức từ các cơ quan khí tượng quốc gia (NWS, ECCC, WMO SWIC)",
@@ -1449,7 +1493,6 @@
           "militaryActivity": "Theo dõi máy bay và tàu quân sự trực tiếp",
           "infraCablesFull": "Cáp quang ngầm chính (20 tuyến xương sống)",
           "infraPipelinesFull": "Đường ống dầu/khí (Nord Stream, TAPI, v.v.)",
-          "infraDatacentersFull": "Chỉ cụm tính toán AI >=10.000 GPU",
           "transportShipping": "Vị trí tàu trực tiếp từ máy phát sóng tàu",
           "transportDelays": "Chậm trễ sân bay và dừng mặt đất (FAA)",
           "naturalEventsFull": "Động đất (USGS) + bão, cháy, núi lửa, lũ lụt (NASA EONET)",
@@ -1473,7 +1516,10 @@
           "canadaAlerts": "Cảnh báo an toàn công cộng cấp tỉnh từ Alberta Emergency Alert, B.C. Evacuation Orders and Alerts và SaskAlert",
           "notamAirspace": "Hạn chế bay tạm thời và không phận bị hạn chế, nguy hiểm và bị cấm từ NOTAM của FAA, có hiệu lực ngay bây giờ hoặc bắt đầu trong vòng 24 giờ",
           "no2Activity": "Hướng hoạt động NO2 từ Sentinel-5P cho 167 quốc gia và 32 cụm công nghiệp: cửa sổ 56 ngày gần nhất so với cùng các ngày trong những năm trước, sau dải chết 10%. Chứa dữ liệu Copernicus Sentinel đã sửa đổi.",
-          "reservoirLevels": "Mực mặt nước của các hồ chứa và hồ chiến lược từ lidar vệ tinh ICESat-2 của NASA, so với mực nước thường lệ của tháng. NASA công bố mỗi lượt quét khoảng hai tháng sau khi đo."
+          "reservoirLevels": "Mực mặt nước của các hồ chứa và hồ chiến lược từ lidar vệ tinh ICESat-2 của NASA, so với mực nước thường lệ của tháng. NASA công bố mỗi lượt quét khoảng hai tháng sau khi đo.",
+          "techAILabs": "Phòng lab AI của công ty, đại học, chính phủ và tổ chức phi lợi nhuận",
+          "cyberIncidents": "Các tổ chức và quốc gia báo cáo bị tấn công trong 7 ngày qua, được đặt tại quốc gia của nạn nhân. Một mô hình ngôn ngữ đọc nạn nhân từ các tiêu đề tin tức và tóm tắt của chúng; mỗi điểm đánh dấu liên kết đến các nguồn của nó.",
+          "dataCenters": "Mọi trung tâm dữ liệu mà chúng tôi có vị trí. Các vòng tròn màu tím là các khuôn viên AI từ Epoch AI và CNAS; các chấm xanh đến từ bản đồ của các tình nguyện viên OpenStreetMap và bộ dữ liệu PNNL 2026 (vị trí và công suất IT từ 451 Research của S&P Global). Các vòng tròn lớn hơn có nghĩa là công suất lớn hơn (công suất IT cho các trang được ánh xạ, công suất cơ sở cho các khuôn viên AI); một khuôn viên AI không có công suất báo cáo được xác định kích thước từ số lượng GPU của nó. Độ phủ không đều theo quốc gia"
         },
         "notes": {
           "timeAffects": "Ảnh hưởng: Động đất, Thời tiết, Biểu tình, Gián đoạn"
@@ -1492,10 +1538,72 @@
         "exitShort": "Thoát",
         "reset": "Đặt lại phép đo",
         "exit": "Thoát phép đo"
+      },
+      "explainLayer": "Giải thích lớp {{layer}}",
+      "timeRange": "Khoảng thời gian",
+      "markerBudget": "{{shown}}/{{total}} điểm đánh dấu",
+      "markerBudgetHint": "Hiển thị {{shown}} trong {{total}} điểm đánh dấu — những điểm quan trọng nhất và những điểm gần nhất với chế độ xem hiện tại. Bản đồ giới hạn các điểm đánh dấu trên mỗi lớp để tương tác mượt mà; di chuyển bản đồ hoặc phóng to để hiển thị những điểm khác.",
+      "webcamMarker": "Điểm đánh dấu",
+      "webcamModeToggle": "Chuyển đổi kiểu điểm đánh dấu webcam",
+      "webcamIconMode": "chế độ biểu tượng",
+      "webcamEmojiMode": "chế độ emoji",
+      "webcam": {
+        "openOnWindy": "Mở trên Windy ↗",
+        "poweredByWindy": "Được cung cấp bởi Windy",
+        "previewUnavailable": "Xem trước không khả dụng",
+        "loadingPreview": "Đang tải xem trước…",
+        "loadingList": "Đang tải danh sách…",
+        "listFailed": "Không thể tải danh sách webcam",
+        "countLoading_other": "{{value}} webcam — đang tải…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Không phận đóng cửa",
+          "tfr": "Hạn chế bay tạm thời",
+          "prohibited": "Khu vực cấm",
+          "restricted": "Khu vực hạn chế",
+          "danger": "Khu vực nguy hiểm",
+          "military": "Khu vực hoạt động quân sự",
+          "reserved": "Đặt trước không phận",
+          "overflight": "Hạn chế bay qua"
+        },
+        "feet": "{{value}} ft",
+        "feetAboveGround": "{{value}} ft trên mặt đất",
+        "anyAltitude": "Bất kỳ độ cao nào",
+        "andHigher": "{{from}} trở lên",
+        "upTo": "Tối đa {{to}}",
+        "groundTo": "Mặt đất đến {{to}}",
+        "range": "{{from}} đến {{to}}",
+        "at": "Tại {{at}}",
+        "startsToday": "Bắt đầu lúc {{time}} hôm nay",
+        "startsOn": "Bắt đầu {{date}}, {{time}}",
+        "permanent": "Thường trực",
+        "todayAt": "lúc {{time}} hôm nay",
+        "setTimesUntil": "Vào những thời điểm định sẵn cho đến {{until}}",
+        "until": "Cho đến {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Tăng cường",
+          "weakening": "Suy yếu",
+          "unchanged": "Không thay đổi",
+          "pending": "Đang chờ giá trị cơ sở",
+          "excluded": "Không có số đo"
+        },
+        "exclusions": {
+          "requestFailed": "Yêu cầu nguồn thất bại",
+          "baselineBackfillPending": "Đang chờ bổ sung dữ liệu cơ sở",
+          "insufficientValidDays": "Số ngày hợp lệ không đủ",
+          "insufficientBaselineYears": "Số năm cơ sở không đủ"
+        },
+        "vsPriorYears": "{{state}} {{change}} so với các năm trước",
+        "industrialCluster": "Cụm công nghiệp",
+        "country": "Quốc gia",
+        "kindLine": "{{kind}} · Hoạt động NO2",
+        "window": "{{start}} đến {{end}} · {{days}} ngày hợp lệ"
       }
     },
     "cii": {
-      "noSignals": "Không phát hiện tín hiệu bất ổn",
       "infoTooltip": "<strong>Phương pháp luận</strong><ul><li><strong>U</strong> - Bất ổn: rối loạn dân sự & biểu tình</li><li><strong>C</strong> - Xung đột: cường độ xung đột vũ trang</li><li><strong>S</strong> - An ninh: chuyến bay/tàu quân sự trên lãnh thổ</li><li><strong>I</strong> - Thông tin: tốc độ tin tức và tương quan điểm hội tụ</li><li>Tăng cường theo điểm nóng gần (vị trí chiến lược)</li></ul><em>Giá trị U:C:S:I hiển thị điểm thành phần.</em> Phát hiện Điểm Hội tụ tương quan các thực thể tin tức với tín hiệu bản đồ để chấm điểm chính xác.",
       "_methodologyLink_translatorNote": "TODO DỊCH (#3725): dịch methodologyLink. Giá trị tiếng Anh được gửi đến mọi ngôn ngữ như giải pháp tạm thời để liên kết phương pháp có sẵn trong tất cả ngôn ngữ. Có thể dịch độc lập với infoTooltip — cả hai hiển thị thành một tooltip duy nhất qua nối chuỗi trong CIIPanel.ts.",
       "methodologyLink": "Bao gồm đường cơ sở từng quốc gia + bộ nhân sự kiện — xem /docs/methodology/cii-risk-scores để xem bảng được công bố",
@@ -1557,7 +1665,6 @@
       "frameworkNote": "Chỉ áp dụng cho phân tích do khách hàng tạo",
       "loadingServerInsights": "Đang tải thông tin chi tiết từ máy chủ...",
       "usingCachedBrief": "Đang sử dụng bản tóm tắt được lưu vào bộ nhớ...",
-      "multiPerspectiveAnalysis": "Phân tích đa góc nhìn...",
       "generatingBriefSub": "Đang tạo bản tóm tắt: {{msg}}",
       "breakingConfirmed": "SỰ KIỆN NÓNG & XÁC NHẬN",
       "multiSource": "Đa nguồn",
@@ -1634,8 +1741,7 @@
       "noRisks": "Không phát hiện rủi ro đáng kể",
       "levels": {
         "high": "Cao",
-        "medium": "Trung bình",
-        "low": "Thấp"
+        "medium": "Trung bình"
       },
       "trend": "Xu hướng",
       "trends": {
@@ -1643,17 +1749,7 @@
         "deEscalating": "Hạ nhiệt",
         "stable": "Ổn định"
       },
-      "insufficientData": "Thiếu Dữ liệu",
-      "unableToAssess": "Không thể đánh giá mức rủi ro.",
-      "enableDataSources": "Bật nguồn dữ liệu để bắt đầu giám sát.",
-      "requiredDataSources": "Nguồn Dữ liệu Bắt buộc",
-      "optionalSources": "Nguồn Tùy chọn",
-      "enableCoreFeeds": "Bật Nguồn Cốt lõi",
-      "waitingForData": "Đang chờ dữ liệu...",
       "refresh": "Làm mới",
-      "learningMode": "Chế độ Học - {{minutes}} phút nữa mới đáng tin cậy",
-      "noData": "không có dữ liệu",
-      "enable": "Bật",
       "convergenceMetric": "Hội tụ",
       "topCiiScore": "Điểm bất ổn quốc gia cao nhất",
       "infraEvents": "Sự cố Hạ tầng",
@@ -1785,32 +1881,14 @@
       "infoTooltip": "<strong>Sự kiện Định vị UCDP</strong> Dữ liệu xung đột cấp sự kiện từ Đại học Uppsala.<ul><li><strong>Nhà nước</strong>: Chính phủ đối đầu nhóm nổi dậy</li><li><strong>Phi Nhà nước</strong>: Nhóm vũ trang đối đầu nhóm vũ trang</li><li><strong>Một chiều</strong>: Bạo lực nhắm vào thường dân</li></ul>Thương vong hiển thị ước tính tốt nhất (khoảng thấp-cao). Trùng lặp ACLED được lọc tự động."
     },
     "giving": {
-      "activityIndex": "Chỉ số Hoạt động",
-      "trend": "Xu hướng",
-      "estDailyFlow": "Dòng tiền ước tính/ngày",
-      "cryptoDaily": "Crypto hàng ngày",
       "tabs": {
         "platforms": "Nền tảng",
         "categories": "Danh mục",
-        "crypto": "Tiền số",
         "institutional": "Tổ chức"
       },
       "platform": "Nền tảng",
-      "dailyVol": "KL hàng ngày",
-      "velocity": "Tốc độ",
-      "freshness": "Dữ liệu",
-      "category": "Danh mục",
-      "share": "Tỷ lệ",
-      "trending": "XU HƯỚNG",
-      "dailyInflow": "Dòng vào 24h",
-      "wallets": "Ví",
-      "ofTotal": "% tổng",
-      "topReceivers": "Người nhận hàng đầu",
       "oecdOda": "Hỗ trợ phát triển chính thức của Tổ chức Hợp tác và Phát triển Kinh tế",
-      "cafIndex": "Chỉ số CAF",
       "candidGrants": "Tài trợ Candid",
-      "dataLag": "Độ trễ Dữ liệu",
-      "infoTooltip": "<strong>Chỉ số Hoạt động Từ thiện Toàn cầu</strong> Chỉ số tổng hợp theo dõi quyên góp cá nhân qua nền tảng gây quỹ cộng đồng và ví tiền mã hóa.<ul><li><strong>Nền tảng</strong>: GoFundMe, GlobalGiving, JustGiving lấy mẫu chiến dịch</li><li><strong>Crypto</strong>: Dòng tiền vào ví từ thiện on-chain (Endaoment, Giving Block)</li><li><strong>Tổ chức</strong>: OECD ODA, CAF World Giving Index, tài trợ Candid</li></ul>Chỉ số mang tính định hướng (không phải số tiền chính xác). Kết hợp lấy mẫu trực tiếp với báo cáo thường niên đã công bố.",
       "benchmarkTitle": "Điểm chuẩn từ thiện toàn cầu",
       "benchmarkInfoTooltip": "<strong>Điểm chuẩn từ thiện toàn cầu</strong> Tuyên bố đã xuất bản của nền tảng và tổ chức với giai đoạn nguồn và trạng thái xác minh. Các con số hàng năm là ước tính, không phải hoạt động trực tiếp.",
       "status": {
@@ -1856,7 +1934,6 @@
       "latestChange": "Thay đổi gần nhất",
       "accelerating": "Đang tăng tốc",
       "inDays": "trong {{days}} ngày",
-      "crossBorderNote": "Cổng thông tin Dữ liệu Hoạt động của Cơ quan Tị nạn Liên hợp quốc: những người đã vượt qua biên giới trong mỗi cuộc khủng hoảng, từ các báo cáo quốc gia mới nhất. Các tình huống trùng lặp, vì vậy chúng không được cộng lại với nhau.",
       "last7And30": "7 / 30 ngày qua",
       "staleReport": "Báo cáo đã cũ",
       "reported": "Số lượng",
@@ -2006,7 +2083,6 @@
       "divested": "Đã thoái vốn",
       "asset": "Tài sản",
       "country": "Quốc gia",
-      "sector": "Ngành",
       "investment": "Đầu tư",
       "year": "Năm",
       "noMatch": "Không có đầu tư phù hợp bộ lọc",
@@ -2075,10 +2151,8 @@
       "closePanel": "Đóng bảng điều khiển",
       "collapsePanel": "Thu gọn bảng điều khiển",
       "expandPanel": "Mở rộng bảng điều khiển",
-      "addPanel": "Thêm bảng điều khiển"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "Nhãn bản đồ hiện sẽ dùng tiếng Anh khi chọn tiếng Việt."
+      "addPanel": "Thêm bảng điều khiển",
+      "addPanelsMore": "Thêm bảng điều khiển (còn {{count}})"
     },
     "serviceStatus": {
       "checkingServices": "Đang kiểm tra dịch vụ...",
@@ -2095,31 +2169,6 @@
         "saas": "SaaS"
       },
       "infoTooltip": "<strong>Trạng thái dịch vụ</strong> Trạng thái hoạt động trực tiếp của các nền tảng đám mây lớn, hạ tầng tài chính và dịch vụ internet quan trọng. Nguồn: trang trạng thái chính thức (AWS, Azure, GCP, Cloudflare, sàn giao dịch). Sự cố có thể chỉ ra các sự kiện gián đoạn rộng hơn."
-    },
-    "verification": {
-      "title": "Danh sách Kiểm tra Xác minh Thông tin",
-      "hint": "Dựa trên Khung OSH của Bellingcat",
-      "verdicts": {
-        "verified": "ĐÃ XÁC MINH",
-        "likely": "CÓ THỂ XÁC THỰC",
-        "uncertain": "KHÔNG CHẮC CHẮN",
-        "unreliable": "KHÔNG ĐÁNG TIN CẬY"
-      },
-      "notesTitle": "Ghi chú Xác minh",
-      "noNotes": "Chưa thêm ghi chú",
-      "addNotePlaceholder": "Thêm ghi chú xác minh...",
-      "add": "Thêm",
-      "resetChecklist": "Đặt lại Danh sách",
-      "checks": {
-        "recency": "Đã xác nhận thời gian gần đây",
-        "geolocation": "Đã xác minh vị trí",
-        "source": "Đã xác định nguồn gốc",
-        "crossref": "Đã đối chiếu với các nguồn khác",
-        "noAi": "Không có dấu hiệu tạo bởi AI",
-        "noRecrop": "Không phải hình ảnh tái sử dụng/cũ",
-        "metadata": "Đã xác minh siêu dữ liệu",
-        "context": "Đã xác lập bối cảnh"
-      }
     },
     "liveNews": {
       "audioUnavailable": "Âm thanh không khả dụng",
@@ -2254,7 +2303,6 @@
       "noCarrierData": "Chưa có dữ liệu hãng bay.",
       "noTrackingData": "Không có dữ liệu theo dõi máy bay.",
       "noNews": "Không có tin tức hàng không.",
-      "enterRoute": "Nhập tuyến đường và tìm kiếm giá.",
       "searchFlights": "Tìm kiếm chuyến bay",
       "bestDates": "Ngày tốt nhất",
       "enterRouteAndDate": "Nhập tuyến đường và ngày để tìm kiếm",
@@ -2439,7 +2487,6 @@
     },
     "energyComplex": {
       "noData": "Dữ liệu năng lượng tạm thời không khả dụng - sẽ thử lại",
-      "liveTape": "Bản ghi trực tiếp",
       "liveTapeSource": "Báo giá thị trường",
       "infoTooltip": "<strong>Phức hợp năng lượng</strong> Các tín hiệu năng lượng vật lý và có thể giao dịch trong một nơi:<ul><li><strong>Số liệu Cục Thông tin Năng lượng Hoa Kỳ</strong>: WTI, Brent, sản xuất Hoa Kỳ và hàng tồn kho</li><li><strong>Tape trực tiếp</strong>: Các giá năng lượng có thể giao dịch như dầu thô và khí tự nhiên</li><li><strong>Mục đích</strong>: Tách căng thẳng năng lượng vật lý khỏi các bảng điều khiển vĩ mô và hàng hóa rộng hơn</li></ul>",
       "marketTape": "Báo giá thị trường",
@@ -2596,6 +2643,7 @@
       "infoTooltip": "<strong>Bản đồ nhiệt ngành</strong> Hiệu suất ngành S&P 500 một cách nhanh chóng. Cường độ màu phản ánh độ lớn của thay đổi hàng ngày. Xanh = lợi nhuận, Đỏ = thua lỗ."
     },
     "fuelPrices": {
+      "unit": "USD/lít",
       "infoTooltip": "<strong>Fuel Prices</strong> Giá bán lẻ tại cây xăng dầu cho xăng và dầu diesel trên 30+ quốc gia, chuẩn hóa thành USD/lít để so sánh. Giá được lấy từ các chương trình dữ liệu mở chính thức của chính phủ và cập nhật hàng tuần. Các quốc gia có giá rẻ nhất và đắt nhất được làm nổi bật. Thay đổi tuần so với tuần trước được hiển thị khi dữ liệu tuần trước có sẵn.",
       "countries": "quốc gia",
       "observedStale": "{{date}}, {{days}} ngày trước",
@@ -2655,7 +2703,7 @@
       "tagline": "cộng với WM Analyst, quy tắc cảnh báo và MCP cho Claude",
       "cta": "Nâng cấp lên Pro →",
       "dismiss": "Bỏ qua",
-      "promoBadge": "Black Friday",
+      "promoBadge": "Gia hạn Black Friday",
       "promoHeadline": "Giảm {{savings}}% cho Pro năm đầu tiên",
       "promoTagline": "{{perMonth}}/tháng thay vì {{monthly}}, tính phí hàng năm. Hủy bất kỳ lúc nào. Kết thúc {{date}}.",
       "promoHeadlineYearlyOnly": "Giảm {{percent}}% cho Pro Yearly năm đầu tiên",
@@ -2807,7 +2855,7 @@
       "footer": {
         "updated": "Cập nhật {{time}}",
         "dataset": "tập dữ liệu {{date}}",
-        "source": "Nguồn: Văn phòng Kiểm soát Tài sản Nước ngoài · GAC SEMA"
+        "source": "Nguồn: Văn phòng Kiểm soát Tài sản Nước ngoài · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} mới",
@@ -3346,6 +3394,74 @@
     "externalNavigation": {
       "blocked": "Trình duyệt của bạn đã chặn tab mới.",
       "openLink": "Mở {{host}}"
+    },
+    "mediaPerspective": {
+      "tooltip": "Những loại cơ quan báo chí nào đã đưa tin mỗi câu chuyện, loại nào không, và báo chí ở mỗi nước đã đưa tin về một nước được chọn ra sao.",
+      "tabStories": "Tin tức",
+      "tabCountries": "Quốc gia",
+      "outletCount": "Cơ quan báo chí: {{count}}",
+      "headlineCount": "Tiêu đề: {{count}}",
+      "groups": {
+        "state": "Báo chí gắn với nhà nước",
+        "wire": "Hãng thông tấn",
+        "mainstream": "Cơ quan báo chí lớn",
+        "official": "Chính phủ và nguồn chính thức",
+        "specialist": "Báo chuyên ngành và phân tích",
+        "other": "Cơ quan khác hoặc chưa được xem xét"
+      },
+      "loadingStories": "Đang tải tin từ các nguồn tin…",
+      "noStories": "Chưa có câu chuyện nào được 3 cơ quan báo chí trở lên đưa tin.",
+      "storyMethodCluster": "Mỗi câu chuyện gom các tiêu đề trong một cụm tin. Chỉ hiện những câu chuyện được 3 cơ quan báo chí khác nhau trở lên đưa tin.",
+      "storyMethodGroups": "Các nhóm cơ quan báo chí lấy từ danh sách nguồn đã được WorldMonitor xem xét: trước hết là mối liên hệ với nhà nước, sau đó là loại hình báo chí.",
+      "storyMethodNoCoverage": "\"Không đưa tin\" liệt kê các nhóm đã đưa những tin hiện tại khác nhưng không đưa tin này.",
+      "storyMethodWording": "\"Cách diễn đạt khác\" đánh dấu tiêu đề dùng nhiều từ mà không cơ quan nào khác dùng cho cùng câu chuyện. Chỉ so sánh các tiêu đề bằng ngôn ngữ chính của câu chuyện.",
+      "coveredBy": "Được đưa tin bởi",
+      "noCoverageFrom": "Không đưa tin:",
+      "differentWording": "Cách diễn đạt khác",
+      "uniqueWords": "Từ chỉ cơ quan này dùng: {{terms}}",
+      "chooseCountryPrompt": "Chọn một quốc gia để xem báo chí ở mỗi nước đưa tin về nước đó ra sao.",
+      "readingCountry": "Đang đọc tin về {{country}}…",
+      "countryUnavailable": "Hiện không đọc được tin về quốc gia này.",
+      "tryAgain": "Thử lại",
+      "countryCovered": "Quốc gia được đưa tin",
+      "chooseCountry": "Chọn quốc gia",
+      "outletsFrom": "Báo chí từ",
+      "allCountries": "Tất cả quốc gia",
+      "partial": "Một số nguồn tin không tải được. Chế độ xem này chưa đầy đủ.",
+      "noOutletCovered": "Không cơ quan báo chí nào đưa tin về {{country}} trong khoảng thời gian này.",
+      "framingNotLabelled": "Cách đưa tin chưa được gắn nhãn.",
+      "outletCountry": "Quốc gia của cơ quan báo chí: {{country}}",
+      "notRecorded": "Chưa ghi nhận",
+      "audienceDomestic": "Độc giả trong nước",
+      "audienceInternational": "Độc giả quốc tế",
+      "audienceUnknown": "Chưa ghi nhận độc giả",
+      "framing": "Cách đưa tin: {{counts}}",
+      "framingFavorable": "Thiện cảm: {{count}}",
+      "framingNeutral": "Trung lập: {{count}}",
+      "framingCritical": "Phê phán: {{count}}",
+      "framingHostile": "Thù địch: {{count}}",
+      "framingUnlabeled": "Chưa gắn nhãn: {{count}}",
+      "noCoverageFromCountries": "Không có tin từ báo chí ở",
+      "chooseRegionHint": "Chọn nơi xuất xứ của báo chí để xem quốc gia nào không đưa tin.",
+      "unattributed": "Tiêu đề từ cơ quan báo chí chưa ghi nhận quốc gia gốc: {{count}}.",
+      "countryMethodScope": "Các tiêu đề trong {{hours}} giờ qua có nhắc đến {{country}}, nhóm theo quốc gia gốc của cơ quan báo chí và độc giả mà cơ quan đó hướng đến.",
+      "countryMethodFeeds": "Nguồn tin đã đọc: {{cached}} trên {{total}}.",
+      "countryMethodLabels": "Nhãn cách đưa tin: {{method}}.",
+      "countryMethodNoLabels": "Nhãn cách đưa tin: chưa có.",
+      "howBuilt": "Cách tạo chế độ xem này",
+      "upgrade": "Nâng cấp lên Pro",
+      "gateDescription": "Tin theo quốc gia là một phần của Pro. Xem báo chí ở mỗi nước đã đưa tin về bất kỳ nước nào ra sao, và nơi nào không có tin.",
+      "noOutletFromRegion": "Không cơ quan báo chí nào từ {{region}} đưa tin về {{country}} trong khoảng thời gian này.",
+      "intlOrganisations": "Tổ chức quốc tế",
+      "checkingPlan": "Đang kiểm tra gói của bạn…",
+      "storyMethodSharedWording": "\"Lời lẽ giống nhau\" hiển thị năm từ liên tiếp trở lên mà tiêu đề của các tòa soạn khác nhau cùng dùng. Đó là bản tin hãng thông tấn khi Reuters, AP hoặc AFP cũng dùng những từ đó, hoặc tiêu đề ghi nguồn là một trong các hãng này. Một kết quả trùng khớp cho thấy các từ giống nhau, không cho biết lý do.",
+      "sameWording": "Lời lẽ giống nhau",
+      "sameWordingWire": "Bản tin hãng thông tấn, cơ quan: {{count}}",
+      "sameWordingUnrelated": "Cơ quan không liên quan: {{count}}",
+      "audienceDiaspora": "Độc giả kiều bào"
+    },
+    "widgetBuilder": {
+      "loadFailed": "Không thể mở Trình tạo tiện ích. Tải lại trang và thử lại."
     }
   },
   "popups": {
@@ -3615,7 +3731,6 @@
     "fatalities": "TỬ VONG",
     "actors": "BÊN THAM GIA",
     "near": "Gần",
-    "moreEvents": "sự kiện khác",
     "monitoring": "Giám sát",
     "viewUSGS": "Xem trên USGS",
     "viewNRCan": "Xem trên Earthquakes Canada",
@@ -3663,7 +3778,11 @@
         "sourceDate": "Ngày xuất bản nguồn",
         "metadataReviewedAt": "Ngày kiểm tra siêu dữ liệu",
         "firstOperationalDate": "Ngày vận hành đầu tiên (bộ dữ liệu)",
-        "freshness": "Ảnh chụp bộ dữ liệu đã lưu. Trạng thái và thông số hiện tại có thể đã thay đổi."
+        "freshness": "Ảnh chụp bộ dữ liệu đã lưu. Trạng thái và thông số hiện tại có thể đã thay đổi.",
+        "leadSponsor": "Nhà tài trợ chính (Chỉ số AI Chủ quyền)",
+        "budget": "Ngân sách dự án được công bố",
+        "sovereignIndex": "Chỉ số AI Chủ quyền CNAS",
+        "datasetFrontier": "Bộ dữ liệu Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "ĐANG VẬN HÀNH",
@@ -3677,20 +3796,16 @@
       "sector": "NGÀNH",
       "attribution": "Dữ liệu: Epoch AI GPU Clusters",
       "chips": "chip",
-      "cluster": {
-        "title": "{{count}} Trung tâm Dữ liệu",
-        "totalChips": "TỔNG CHIP",
-        "totalPower": "TỔNG CÔNG SUẤT",
-        "operational": "ĐANG VẬN HÀNH",
-        "planned": "KẾ HOẠCH",
-        "moreDataCenters": "+ {{count}} trung tâm dữ liệu khác",
-        "sampledSites": "Hiển thị danh sách mẫu gồm {{count}} cơ sở."
-      },
       "sectors": {
         "private": "Tư nhân",
         "public": "Công",
         "publicPrivate": "Công/Tư"
-      }
+      },
+      "attributionSovereign": "Dữ liệu: Chỉ số AI Chủ quyền CNAS",
+      "attributionBoth": "Dữ liệu: Epoch AI GPU Clusters, Chỉ số AI Chủ quyền CNAS",
+      "attributionFrontier": "Dữ liệu: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Dữ liệu: Epoch AI Frontier Data Centers, Chỉ số AI Chủ quyền CNAS",
+      "h100Equivalent": "TƯƠNG ĐƯƠNG H100 (ƯỚC TÍNH)"
     },
     "startupHub": {
       "tiers": {
@@ -3864,13 +3979,23 @@
     },
     "financialCenter": {
       "gfciRank": "XẾP HẠNG GFCI",
-      "specialties": "CHUYÊN MÔN"
+      "specialties": "CHUYÊN MÔN",
+      "types": {
+        "global": "Toàn cầu",
+        "regional": "Khu vực",
+        "offshore": "Ngoài khơi"
+      }
     },
     "centralBank": {
       "currency": "TIỀN TỆ"
     },
     "commodityHub": {
-      "commodities": "HÀNG HÓA"
+      "commodities": "HÀNG HÓA",
+      "types": {
+        "exchange": "Sàn giao dịch",
+        "port": "Cảng",
+        "refinery": "Nhà máy lọc dầu"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Sự kiện Liên quan"
@@ -3917,13 +4042,16 @@
       "unknown": "Không rõ",
       "critical": "Nguy cấp",
       "high": "Cao",
+      "veryHigh": "Rất cao",
       "medium": "Trung bình",
       "low": "Thấp",
+      "veryLow": "Rất thấp",
       "elevated": "Tăng cao",
       "normal": "Bình thường",
       "spike": "Tăng đột biến",
       "watch": "Theo dõi",
-      "stable": "Ổn định"
+      "stable": "Ổn định",
+      "confirmed": "Đã xác nhận"
     },
     "statusValues": {
       "active": "Đang hoạt động",
@@ -3955,7 +4083,10 @@
       "operational": "Đang hoạt động",
       "reduced": "Giảm công suất",
       "offline": "Ngừng hoạt động",
-      "disputed": "Đang tranh chấp"
+      "disputed": "Đang tranh chấp",
+      "flowing": "Đang lưu thông",
+      "cancelled": "Đã hủy",
+      "closed": "Đã đóng"
     },
     "aptTactics": {
       "reconnaissance": "Trinh sát",
@@ -4335,6 +4466,53 @@
         "death": "Tử vong",
         "encounter": "Trường hợp ghi nhận tại biên giới"
       }
+    },
+    "hotspotActivity": {
+      "breaking": "Tin nóng",
+      "high": "Hoạt động cao",
+      "elevated": "Hoạt động gia tăng",
+      "recent": "Những đề cập gần đây"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "CÔNG TY",
+        "academic": "HỌC THUẬT",
+        "government": "CHÍNH PHỦ",
+        "nonprofit": "PHI LỢI NHUẬN",
+        "industry": "CÔNG NGHIỆP",
+        "researchInstitute": "VIỆN NGHIÊN CỨU"
+      },
+      "founded": "THÀNH LẬP",
+      "parent": "TỔ CHỨC MẸ",
+      "focusAreas": "LĨNH VỰC TẬP TRUNG",
+      "labsCount": "{{count}} PHÒNG LAB"
+    },
+    "cyberIncident": {
+      "countryTitle": "Các cuộc tấn công mạng được báo cáo tại {{country}}",
+      "kinds": {
+        "breach": "Rò rỉ dữ liệu",
+        "ransomware": "Ransomware",
+        "ddos": "Tấn công DDoS",
+        "intrusion": "Xâm nhập",
+        "other": "Tấn công mạng"
+      },
+      "firstReported": "Báo cáo lần đầu",
+      "lastReported": "Báo cáo lần cuối",
+      "sources": "Tiêu đề từ các nguồn",
+      "countryLevel": "Không có tổ chức riêng lẻ nào được gán cho điểm đánh dấu này.",
+      "method": "Một mô hình ngôn ngữ đã đọc nạn nhân và loại tấn công từ các tiêu đề và tóm tắt này. Điểm đánh dấu được đặt tại quốc gia của nạn nhân, không phải tại một địa chỉ cụ thể."
+    },
+    "allDataCenter": {
+      "title": "Trung tâm dữ liệu",
+      "unnamed": "Trung tâm dữ liệu không tên",
+      "operator": "NHÀ ĐIỀU HÀNH",
+      "country": "QUỐC GIA",
+      "itPower": "CÔNG SUẤT IT",
+      "powerSource": "451 Research",
+      "noteOsm": "Được lập bản đồ bởi các tình nguyện viên OpenStreetMap. Độ bao phủ không đều theo quốc gia, và một danh sách ở đây không cho biết những gì chạy bên trong.",
+      "note451": "Vị trí từ bộ dữ liệu nghiên cứu; nó không có tên. Độ bao phủ không đều theo quốc gia.",
+      "viewOnOsm": "Xem trên OpenStreetMap",
+      "dataset": "Bộ dữ liệu Dấu chân Môi trường Trung tâm Dữ liệu Toàn cầu PNNL (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4423,8 +4601,6 @@
     "indexFell": "Chỉ số bất ổn giảm từ {{from}} xuống {{to}} ({{change}}). Yếu tố: {{driver}}",
     "geoAlert": "Cảnh báo Địa lý: {{location}}",
     "cascadeAlert": "Cảnh báo Chuỗi Hạ tầng",
-    "infraAlert": "Cảnh báo Hạ tầng: {{name}}",
-    "countriesAffected": "{{count}} quốc gia bị ảnh hưởng, tác động cao nhất: {{impact}}",
     "alert": "Cảnh báo: {{location}}",
     "multipleRegions": "Nhiều Khu vực",
     "trending": "\"{{term}}\" Xu hướng - {{count}} lượt nhắc trong {{hours}} giờ",
@@ -4509,7 +4685,6 @@
     "security": "Hoạt động quân sự",
     "information": "Thông tin",
     "shareStory": "Chia sẻ bài viết",
-    "exportImage": "Xuất Hình ảnh",
     "exportPdf": "Xuất PDF",
     "new": "MỚI",
     "live": "TRỰC TIẾP",
@@ -4525,9 +4700,6 @@
   },
   "preferences": {
     "display": "Hiển thị",
-    "intelligence": "Trí tuệ",
-    "media": "Phương tiện",
-    "panels": "Bảng",
     "dataAndCommunity": "Dữ liệu & Cộng đồng",
     "theme": "Giao diện",
     "themeDesc": "Tự động theo cài đặt hệ thống.",
@@ -4585,7 +4757,9 @@
         "lapsed": "Gói Pro của tài khoản không hoạt động.",
         "unavailable": "Không thể kết nối đến World Monitor để kiểm tra khóa này. Vui lòng thử lại sau."
       }
-    }
+    },
+    "productAnalytics": "Phân tích sản phẩm",
+    "productAnalyticsDesc": "Ghi lại lượt xem trang và cách sử dụng tính năng để chúng tôi có thể thấy những gì hiệu quả. Khi đã đăng nhập, các sự kiện sẽ chứa ID tài khoản và gói dịch vụ của bạn. Tắt tính năng này để dừng tất cả phân tích sản phẩm; một tài khoản đã đăng nhập sẽ giữ lựa chọn trên mọi thiết bị."
   },
   "contextMenu": {
     "openCountryBrief": "Mở tổng quan quốc gia",
@@ -4677,8 +4851,6 @@
     "features": {
       "orefSirens1": "Cảnh báo tên lửa và rocket Israel theo thời gian thực",
       "orefSirens2": "Lập bản đồ vùng còi với phân loại mối đe dọa",
-      "telegramIntel1": "Các kênh thông tin nguồn mở Telegram được tuyển chọn",
-      "telegramIntel2": "Các cập nhật xung đột và địa chính trị gần thời gian thực",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks"
     }
@@ -5071,6 +5243,38 @@
           "2": "Trạng thái độ mới của dữ liệu",
           "3": "Tổng quan quốc gia"
         }
+      },
+      "fires": {
+        "category": "Thiên tai",
+        "purpose": "Hiển thị các bất thường nhiệt vệ tinh đang hoạt động và điểm phát hiện cháy để nhận diện cháy lớn, đuốc đốt công nghiệp và đám cháy gần khu vực xung đột.",
+        "source": "Dữ liệu phát hiện nhiệt vệ tinh NASA FIRMS kết hợp với nguồn cháy rừng CWFIS và BC của Canada qua dịch vụ seed-fire-detections.",
+        "freshness": "Cập nhật mỗi 10 phút từ NASA FIRMS và các cơ quan phòng cháy; từng lượt vệ tinh có độ trễ từ vài phút đến vài giờ.",
+        "confidence": "Các điểm có FRP cao là tín hiệu nhiệt đáng tin cậy, nhưng vệ tinh không phân biệt được cháy rừng với đốt nương rẫy hay đuốc công nghiệp nếu thiếu bối cảnh địa phương.",
+        "limitations": {
+          "0": "Bản đồ giới hạn tối đa 500 điểm phát hiện mỗi lần làm mới; hàng lớp sẽ hiển thị số hiển thị/tổng số khi bị cắt bớt.",
+          "1": "Mây dày, khói đặc hoặc khoảng trống giữa các lượt bay vệ tinh có thể làm chậm hoặc che khuất đám cháy đang hoạt động."
+        },
+        "related": {
+          "0": "Lớp Thiên tai",
+          "1": "Lớp Cảnh báo thời tiết",
+          "2": "Lớp Bất thường khí hậu"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Mạng",
+        "purpose": "Đánh dấu từng quốc gia nơi có báo cáo về tổ chức bị tấn công trong 7 ngày qua: rò rỉ dữ liệu, ransomware, tấn công DDoS và xâm nhập. Một điểm đánh dấu là nạn nhân, không bao giờ là kẻ tấn công.",
+        "source": "Tiêu đề bản tin tin tức World Monitor được phân loại là mạng. Mô hình ngôn ngữ xác định nạn nhân, quốc gia của nạn nhân và loại tấn công, và mỗi điểm đánh dấu liên kết đến các tiêu đề mà nó bắt nguồn.",
+        "freshness": "Trích xuất mỗi 30 phút từ bản tin tin tức hiện tại. Một sự cố tồn tại trong 7 ngày sau báo cáo lần cuối của nó.",
+        "confidence": "Hữu ích để biết những tổ chức và quốc gia nào đang xuất hiện trên tin tức với tư cách nạn nhân. Một báo cáo chỉ được giữ lại khi nạn nhân được nêu tên xuất hiện trong tiêu đề hoặc phần tóm tắt.",
+        "limitations": {
+          "0": "Một điểm đánh dấu nằm trên quốc gia của nạn nhân, được dịch chuyển để nhiều điểm vừa với nhau. Vị trí của nó bên trong quốc gia không có ý nghĩa.",
+          "1": "Phạm vi phụ thuộc vào các nguồn tin: một cuộc tấn công không có tiêu đề trong bản tin sẽ không được hiển thị, và một tuyên bố chưa được xác nhận sẽ tồn tại đến hết khoảng thời gian của nó.",
+          "2": "Một báo cáo không nêu tên tổ chức nào được hiển thị dưới dạng một điểm đánh dấu ở cấp quốc gia."
+        },
+        "related": {
+          "0": "Lớp Mối đe dọa Mạng",
+          "1": "Bảng tin tức An ninh Mạng"
+        }
       }
     },
     "fallback": {
@@ -5351,7 +5555,8 @@
       "agoHours": "{{count}} giờ trước",
       "agoDays": "{{count}} ngày trước",
       "clear": "Quang",
-      "clouded": "Mây {{pct}}%",
+      "cloudAtPoint": "Mây tại điểm",
+      "sceneCloud": "Mây che phủ {{pct}}% cảnh",
       "tabImage": "Cảnh",
       "tabChange": "So sánh",
       "metaAcquired": "Chụp lúc",
@@ -5361,7 +5566,9 @@
       "metaScene": "Mây của cảnh",
       "metaSun": "Độ cao Mặt Trời",
       "showCloudy": "Bao gồm ngày có mây ({{count}})",
-      "eventMark": "Sự kiện {{date}}"
+      "eventMark": "Sự kiện {{date}}",
+      "reportAnchor": "Gắn với báo cáo đầu tiên · {{date}}",
+      "reportMark": "Báo cáo đầu tiên {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5491,7 +5698,7 @@
       "change": "Thay đổi vị trí",
       "showUtc": "UTC",
       "showLocal": "Giờ địa phương",
-      "alert": "Cảnh báo trước mỗi lượt vệ tinh dữ liệu mở bay qua trên đầu, và khi có ảnh không mây mới.",
+      "alert": "Cảnh báo về khung giờ chụp ảnh và các thay đổi đã xác nhận.",
       "alertCta": "Đặt cảnh báo · Pro",
       "height": {
         "collapsed": "Bảng dữ liệu bị thu gọn. Mở rộng đến nửa chiều cao",
@@ -5575,7 +5782,7 @@
       "clouded": "Mây tại điểm · {{pct}}%",
       "cloudShadow": "Bóng mây tại điểm",
       "spotNotChecked": "Mây tại điểm không xác định",
-      "sceneCloud": "Cảnh {{pct}}% mây · điểm không xác định",
+      "sceneCloud": "Mây che phủ {{pct}}% cảnh · điểm không xác định",
       "radar": "Radar · không bị ảnh hưởng bởi mây"
     },
     "tile": {
@@ -5593,17 +5800,29 @@
       "latest": "Ảnh mới nhất",
       "nextPass": "Lượt bay qua tiếp theo",
       "noImage": "Không tìm thấy ảnh gần đây",
+      "noGeostationary": "Không có khung ảnh địa tĩnh quanh cảnh báo này",
       "noPass": "Không có lượt bay qua trong 72 giờ",
       "openEvidence": "Mở bằng chứng",
       "compareEvent": "Trước / sau",
       "compareEventLocked": "Trước / sau · Pro",
+      "compareReport": "Ảnh vệ tinh quanh ngày báo cáo",
+      "compareReportLocked": "Ảnh vệ tinh quanh ngày báo cáo · Pro",
       "compareSearching": "Đang tìm ảnh trước và sau {{date}}…",
       "compareNoAfter": "Chưa có ảnh rõ nào kể từ {{date}}.",
+      "predatesEvent": "Chụp trước khi sự kiện này bắt đầu vào {{date}}",
       "compareNoAfterWindow": "Không có ảnh rõ nào trong {{days}} ngày sau {{date}}.",
       "compareNoBefore": "Không có ảnh rõ trước {{date}} trong khoảng lưu trữ.",
       "compareFailed": "Tìm kiếm kho lưu trữ thất bại. Hãy thử lại.",
       "imageAlt": "Ảnh vệ tinh từ {{source}}",
       "unavailable": "Không tải được ảnh vệ tinh.",
+      "evidenceWildfires": "Phạm vi cháy quang học và radar",
+      "evidenceFloods": "Phạm vi nước bằng radar (xuyên qua mây)",
+      "evidenceFloodsOptical": "Phạm vi nước quang học (chưa có radar)",
+      "evidenceStorms": "Khung ảnh thời tiết địa tĩnh quanh thời điểm cảnh báo",
+      "evidenceVolcanoes": "Phạm vi tro, dung nham và cháy quang học",
+      "evidenceVolcanoesRadar": "Biến đổi bề mặt bằng radar (quang học bị che)",
+      "evidenceLandslides": "Biến đổi bề mặt quang học",
+      "evidenceLandslidesRadar": "Biến đổi sườn dốc bằng radar (quang học bị che)",
       "fire": {
         "title": "Phát hiện cháy từ vệ tinh",
         "detected": "Được phát hiện",
@@ -5624,7 +5843,9 @@
         "mosaicNoLayer": "Không có ảnh ghép hàng ngày cho vệ tinh này.",
         "mosaicUnavailable": "Ảnh ghép hàng ngày không tải được.",
         "mosaicAlt": "Ảnh ghép hàng ngày NASA GIBS {{source}} cho {{date}}"
-      }
+      },
+      "startTerminal": "Trạm đầu tuyến",
+      "endTerminal": "Trạm cuối tuyến"
     },
     "site": {
       "heading": "Địa điểm được giám sát",
@@ -5799,6 +6020,33 @@
           "removeSelf": "Bạn không thể xóa chỗ của chính mình. Liên hệ hỗ trợ để thay đổi quản trị viên.",
           "tooMany": "Mời tối đa 10 người cùng một lúc.",
           "rateLimited": "Bạn đã gửi số lượng lời mời tối đa trong một ngày. Hãy thử lại vào ngày mai."
+        },
+        "ema": {
+          "heading": "Đăng nhập từ Claude",
+          "statusOn": "Bật",
+          "statusOff": "Tắt",
+          "turnOn": "Bật",
+          "turnOff": "Tắt",
+          "description": "Với Enterprise Managed Auth, các thành viên của tổ chức Claude của bạn kết nối World Monitor trong Claude mà không cần đăng nhập riêng. Chỉ sử dụng đăng nhập do Claude cấp; các thành viên có quyền truy cập chỉ đọc.",
+          "setupGuide": "Hướng dẫn thiết lập",
+          "tenantId": "ID Tenant",
+          "copy": "Sao chép",
+          "copied": "ID Tenant đã được sao chép",
+          "copyFailed": "Không thể sao chép ID Tenant",
+          "issuersLabel": "Các nhà phát hành Claude đáng tin cậy",
+          "noIssuers": "Chưa có nhà phát hành nào. Nhấp vào \"Connect\" trong thiết lập tự động kết nối của Claude hoặc dán URL nhà phát hành Claude vào đây.",
+          "issuerLabel": "URL nhà phát hành Claude",
+          "add": "Thêm",
+          "added": "Nhà phát hành đã được thêm",
+          "removed": "Nhà phát hành đã được xóa",
+          "confirmRemove": "Dừng tin tưởng {{issuer}}? Các thành viên đã đăng nhập thông qua nó sẽ giữ quyền truy cập tối đa một giờ.",
+          "confirmTurnOff": "Tắt đăng nhập từ Claude? Các thành viên đã đăng nhập sẽ giữ quyền truy cập tối đa một giờ.",
+          "errors": {
+            "invalid": "Nhập URL nhà phát hành Claude dưới dạng https://identity.anthropic.com/issuers/<issuer-id>.",
+            "limit": "Tài khoản này đã tin tưởng tối đa 10 nhà phát hành. Hãy xóa một cái trước.",
+            "failed": "Không thể cập nhật đăng nhập từ Claude. Hãy thử lại.",
+            "loadFailed": "Không thể tải cài đặt đăng nhập từ Claude."
+          }
         }
       },
       "switchYearly": {
@@ -5829,7 +6077,16 @@
         "failedBody": "Chúng tôi không thể xác nhận việc chuyển đổi. Hãy kiểm tra gói của bạn trong cổng thông tin thanh toán trước khi thử lại, hoặc gửi email đến support@worldmonitor.app.",
         "accountChangedTitle": "Tài khoản đã thay đổi",
         "accountChangedBody": "Bạn đã đổi tài khoản sau khi nhận báo giá này. Hãy bắt đầu lại từ tài khoản bạn muốn chuyển sang Pro Yearly.",
-        "unavailable": "Hiện chúng tôi không thể tính giá cho việc chuyển đổi. Hãy thử lại sau vài phút, hoặc gửi email đến support@worldmonitor.app."
+        "unavailable": "Hiện chúng tôi không thể tính giá cho việc chuyển đổi. Hãy thử lại sau vài phút, hoặc gửi email đến support@worldmonitor.app.",
+        "declinedTitle": "Thanh toán bị từ chối",
+        "declinedBody": "Thanh toán của bạn bị từ chối và gói của bạn chưa thay đổi. Cập nhật phương thức thanh toán của bạn trong cổng thông tin thanh toán, sau đó thử lại."
+      },
+      "dataExport": {
+        "heading": "Dữ liệu của bạn",
+        "desc": "Tải xuống bản sao JSON của dữ liệu mà tài khoản này lưu trữ: hồ sơ, tùy chọn, cảnh báo, khóa (không bao gồm bí mật), hồ sơ thanh toán và lịch sử email.",
+        "button": "Tải xuống dữ liệu của tôi",
+        "preparing": "Đang chuẩn bị tải xuống…",
+        "failed": "Tải xuống không thành công. Hãy thử lại hoặc liên hệ bộ phận hỗ trợ từ email tài khoản của bạn."
       }
     },
     "keywords": {

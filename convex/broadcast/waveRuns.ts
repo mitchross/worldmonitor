@@ -56,12 +56,14 @@ import {
   internalAction,
   internalMutation,
   internalQuery,
+  type MutationCtx,
 } from "../_generated/server";
 import { internal } from "../_generated/api";
 import {
   createSegment,
   upsertContactToSegment,
 } from "./_resendContacts";
+import { formatReservedDomainCounts, isReservedTestEmailDomain } from "./_reservedTestEmail";
 import { filterPageForEligibility } from "./_poolSelection";
 import { SEND_CUTOFF_BEFORE_END_MS } from "./_blackFridayAudience";
 import { BLACK_FRIDAY_OFFER } from "./blackFridayEmailContent";
@@ -428,6 +430,7 @@ export const _dryRunNonEnglishExclusion = internalAction({
     let excludedTotal = 0;
     const excludedByLocale: Record<string, number> = {};
     const sampleExcludedEmails: string[] = [];
+    const reservedDomains = new Map<string, number>();
 
     let cursor: string | null = null;
     while (true) {
@@ -481,6 +484,9 @@ export const _dryRunNonEnglishExclusion = internalAction({
       for (const [locale, count] of Object.entries(result.pageExcludedByLocale)) {
         excludedByLocale[locale] = (excludedByLocale[locale] ?? 0) + count;
       }
+      for (const [domain, count] of Object.entries(result.reservedDomains)) {
+        reservedDomains.set(domain, (reservedDomains.get(domain) ?? 0) + count);
+      }
 
       // Collect a small sample of excluded emails for operator inspection.
       // Sampled in encounter order (good enough; not statistical). Build a
@@ -496,6 +502,7 @@ export const _dryRunNonEnglishExclusion = internalAction({
           const e = row.normalizedEmail;
           if (!e) continue;
           if (suppressedSet.has(e) || paidSet.has(e) || row.proLaunchWave) continue;
+          if (isReservedTestEmailDomain(e)) continue;
           // If this email made it into result.eligible, it's NOT excluded.
           if (!eligibleSet.has(e)) {
             sampleExcludedEmails.push(e);
@@ -505,6 +512,14 @@ export const _dryRunNonEnglishExclusion = internalAction({
 
       if (page.isDone) break;
       cursor = page.continueCursor;
+    }
+
+    if (reservedDomains.size > 0) {
+      let skippedReserved = 0;
+      for (const count of reservedDomains.values()) skippedReserved += count;
+      console.log(
+        `[_dryRunNonEnglishExclusion] skippedReserved=${skippedReserved} domains=${formatReservedDomainCounts(reservedDomains)}`,
+      );
     }
 
     return { eligibleTotal, excludedTotal, excludedByLocale, sampleExcludedEmails };
@@ -833,6 +848,7 @@ export const pickWaveAction = internalAction({
       let eligiblePoolCount = 0;
       let excludedCount = 0;
       const excludedLocaleCounts: Record<string, number> = {};
+      const reservedDomains = new Map<string, number>();
 
       let cursor: string | null = null;
       while (true) {
@@ -891,9 +907,20 @@ export const pickWaveAction = internalAction({
         for (const [locale, count] of Object.entries(result.pageExcludedByLocale)) {
           excludedLocaleCounts[locale] = (excludedLocaleCounts[locale] ?? 0) + count;
         }
+        for (const [domain, count] of Object.entries(result.reservedDomains)) {
+          reservedDomains.set(domain, (reservedDomains.get(domain) ?? 0) + count);
+        }
 
         if (page.isDone) break;
         cursor = page.continueCursor;
+      }
+
+      if (reservedDomains.size > 0) {
+        let skippedReserved = 0;
+        for (const count of reservedDomains.values()) skippedReserved += count;
+        console.log(
+          `[pickWaveAction] runId=${args.runId} skippedReserved=${skippedReserved} domains=${formatReservedDomainCounts(reservedDomains)}`,
+        );
       }
 
       // Persist pool-filter audit fields BEFORE the empty-pool guard so even
@@ -1102,6 +1129,37 @@ export const _markPushingStarted = internalMutation({
  * full Docs), so a direct `ctx.db.get(contactId)` is O(1) / 1 read AND
  * provides the same CAS guard via the post-load status check.
  */
+/**
+ * Compensate for an erasure that landed while a broadcast worker held this
+ * address (#12311). Checks both `registrations` and `users` so an email change
+ * or waitlist removal while the other table still holds the address does not
+ * delete an active contact. When neither table holds the address, enqueues a
+ * `pendingResendContactDeletes` row and schedules `deleteResendContactForErasure`
+ * by `queueId` (avoiding plaintext email in `_scheduled_functions`).
+ */
+export async function deleteContactIfAddressUnknown(
+  ctx: MutationCtx,
+  normalizedEmail: string,
+  source: string,
+): Promise<void> {
+  const registration = await ctx.db.query("registrations")
+    .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", normalizedEmail)).first();
+  if (registration) return;
+  const user = await ctx.db.query("users")
+    .withIndex("by_normalizedEmail", (q) => q.eq("normalizedEmail", normalizedEmail)).first();
+  if (user) return;
+  console.warn(`[${source}] ${maskEmail(normalizedEmail)} has no source row; deleting its Resend contact`);
+  const queueId = await ctx.db.insert("pendingResendContactDeletes", {
+    normalizedEmail,
+    source,
+    createdAt: Date.now(),
+  });
+  await ctx.scheduler.runAfter(0,
+    internal.accountDeletion.sideEffects.deleteResendContactForErasure,
+    { queueId, attempt: 0 },
+  );
+}
+
 export const _markContactPushed = internalMutation({
   args: {
     contactId: v.id("wavePickedContacts"),
@@ -1110,6 +1168,7 @@ export const _markContactPushed = internalMutation({
     waveLabel: v.string(),
   },
   handler: async (ctx, { contactId, runId, normalizedEmail, waveLabel }) => {
+    const source = `wave-run:${runId}`;
     const contact = await ctx.db.get(contactId);
     if (
       !contact ||
@@ -1118,6 +1177,9 @@ export const _markContactPushed = internalMutation({
       contact.normalizedEmail !== normalizedEmail
     ) {
       // CAS: no-op if already-pushed/failed/suppressed, runId mismatch, or row deleted.
+      // The caller's push still happened: an overlapping worker can re-create
+      // a contact erased after the first worker marked it.
+      await deleteContactIfAddressUnknown(ctx, normalizedEmail, source);
       return { ok: false as const, reason: "not-pending" as const };
     }
     const run = await ctx.db
@@ -1125,6 +1187,7 @@ export const _markContactPushed = internalMutation({
       .withIndex("by_runId", (q) => q.eq("runId", runId))
       .unique();
     if (!run || (run.status !== "pushing" && run.status !== "segment-created")) {
+      await deleteContactIfAddressUnknown(ctx, normalizedEmail, source);
       return { ok: false as const, reason: "run-not-pushing" as const };
     }
     const now = Date.now();
@@ -1156,6 +1219,9 @@ export const _markContactPushed = internalMutation({
         lastBatchAt: now,
         updatedAt: now,
       });
+      if (campaignStamp === "notFound") {
+        await deleteContactIfAddressUnknown(ctx, normalizedEmail, source);
+      }
       return { ok: true as const, stampResult: campaignStamp };
     }
 
@@ -1187,6 +1253,9 @@ export const _markContactPushed = internalMutation({
       lastBatchAt: now,
       updatedAt: now,
     });
+    if (stampResult === "notFound") {
+      await deleteContactIfAddressUnknown(ctx, normalizedEmail, source);
+    }
     return { ok: true as const, stampResult };
   },
 });
@@ -1254,18 +1323,19 @@ export const _markContactFailed = internalMutation({
 });
 
 /**
- * Mark a contact that Resend reports as globally unsubscribed. This is a
- * terminal row state, but it is not an exporter failure and must not count
- * toward the wave failure-rate threshold. Because it changes that threshold's
- * denominator, the mutation re-evaluates the rolling rate atomically.
+ * Mark a contact that must not be pushed. An unsubscribe shrinks the
+ * failure-rate denominator, so the mutation re-evaluates the rate.
+ * `rateNeutral` only moves the row off `pending`. A reserved test domain
+ * uses that path so the address cannot fail the wave.
  */
 export const _markContactSuppressed = internalMutation({
   args: {
     contactId: v.id("wavePickedContacts"),
     runId: v.string(),
     normalizedEmail: v.string(),
+    rateNeutral: v.optional(v.boolean()),
   },
-  handler: async (ctx, { contactId, runId, normalizedEmail }) => {
+  handler: async (ctx, { contactId, runId, normalizedEmail, rateNeutral }) => {
     const contact = await ctx.db.get(contactId);
     if (
       !contact ||
@@ -1281,6 +1351,10 @@ export const _markContactSuppressed = internalMutation({
       status: "suppressed",
       suppressedAt: now,
     });
+
+    // Not a delivery failure. Leave the failure-rate counters unchanged.
+    // The row is no longer pending, so the batch can finish.
+    if (rateNeutral) return { ok: true as const, runFailed: false as const };
 
     const run = await ctx.db
       .query("waveRuns")
@@ -1389,6 +1463,7 @@ export const pushBatchAction = internalAction({
     // Push each row with backoff. CAS-guarded mark mutations make the loop
     // safe under overlapping pushBatchAction invocations.
     let runFailed = false;
+    const skippedDomains = new Map<string, number>();
     for (const contact of batch) {
       if (dropped.has(contact.normalizedEmail)) {
         const dropResult = await ctx.runMutation(internal.broadcast.waveRuns._markContactSuppressed, {
@@ -1405,6 +1480,16 @@ export const pushBatchAction = internalAction({
         continue;
       }
       const result = await pushWithBackoff(apiKey, contact.normalizedEmail, info.run.segmentId);
+      if (result.kind === "skippedReserved") {
+        skippedDomains.set(result.domain, (skippedDomains.get(result.domain) ?? 0) + 1);
+        await ctx.runMutation(internal.broadcast.waveRuns._markContactSuppressed, {
+          contactId: contact._id,
+          runId,
+          normalizedEmail: contact.normalizedEmail,
+          rateNeutral: true,
+        });
+        continue;
+      }
       if (result.kind === "unsubscribed") {
         await ctx.runMutation(internal.emailSuppressions.suppress, {
           email: contact.normalizedEmail,
@@ -1459,6 +1544,14 @@ export const pushBatchAction = internalAction({
           normalizedEmail: contact.normalizedEmail,
           waveLabel: info.run.waveLabel,
         },
+      );
+    }
+
+    if (skippedDomains.size > 0) {
+      let skippedReserved = 0;
+      for (const count of skippedDomains.values()) skippedReserved += count;
+      console.log(
+        `[pushBatchAction] runId=${runId} batch=${batchN} skippedReserved=${skippedReserved} domains=${formatReservedDomainCounts(skippedDomains)}`,
       );
     }
 

@@ -15,6 +15,7 @@ import { sectionWorstCaseMs, BUNDLE_PREFLIGHT_HEADROOM_MS } from '../scripts/_bu
 import { fetchRegionalEnergyFeed, regionalEnergySeedOptions } from '../scripts/_regional-energy-source.mjs';
 import feeds from '../scripts/shared/regional-energy-feeds.json' with { type: 'json' };
 import { __testing__ as health } from '../api/health.js';
+import { assessContentAge } from '../api/_content-age.js';
 import {
   parsePgcb, parseNiso, parseCammesa, parseEskom, parseOns,
   parseAnpTrade, parseAnpPriceRows, parsePetrobangla, parseGse,
@@ -27,7 +28,7 @@ const json = name => JSON.parse(fixture(name));
 const point = (rows, metric) => rows.find(r => r.metric === metric);
 const BATCH_2 = new Set(['evn', 'korem', 'coes', 'iccc', 'fccc', 'mem']);
 const BATCH_3 = new Set(['qatarenergy', 'erb', 'npa', 'sonabhy', 'zera', 'doe', 'anptl', 'creg', 'ursea', 'ems', 'nosbih', 'mepso']);
-const OWNER_ISSUE = { fuelwatch: 10838, oil111: 10113 };
+const OWNER_ISSUE = { fuelwatch: 10838, oil111: 10113, osinergmin: 11559 };
 // Parked feeds keep their parser and tests but have no bundle section or health entry.
 const liveFeeds = feeds.filter(feed => !feed.parkedIssue);
 const parkedFeeds = feeds.filter(feed => feed.parkedIssue);
@@ -261,6 +262,19 @@ describe('source discovery and publication boundary', () => {
       assert.deepEqual(calls.at(-1), ['SET', config.activationKey, '1']);
     }
   });
+  it('keeps EVN fresh while it posts the Friday and Saturday bulletins together on Sunday', () => {
+    // EVN usually skips the Saturday post and publishes the Friday and Saturday
+    // bulletins together on Sunday. Railway's first sight of the batch: 8, 15
+    // and 29 Nov and 6 Dec 2026 at 12:31Z, 14:47Z, 08:48Z and 15:47Z (#11969).
+    const { maxContentAgeMin, contentMeta } = regionalEnergySeedOptions('evn');
+    const metaAt = (period, now) => ({ ...contentMeta({ sourceId: 'evn', observations: [{ period }] }, now), maxContentAgeMin });
+    const stale = (period, at) => assessContentAge(metaAt(period, Date.parse(at)), Date.parse(at)).contentStale;
+    const intervalMin = feeds.find(f => f.id === 'evn').intervalMin;
+    const sundayBatchSeen = Date.parse('2026-12-06T15:47:00Z');
+    assert.equal(stale('2026-12-03', '2026-12-06T15:47:00Z'), false, 'the latest Sunday batch seen');
+    assert.equal(stale('2026-12-03', new Date(sundayBatchSeen + intervalMin * 60_000).toISOString()), false, 'one seed interval later');
+    assert.equal(stale('2026-11-12', '2026-11-16T07:01:00Z'), true, 'Monday bulletin time with no Sunday batch');
+  });
   it('rejects unapproved redirects and provider failures before parsing', async () => {
     for (const response of [new Response('', { status: 503 }), new Response('', {
       status: 302, headers: { location: 'http://127.0.0.1/private' },
@@ -320,7 +334,11 @@ describe('source discovery and publication boundary', () => {
 // shapes are untrusted input to the seeder.
 const ANP_TRADE_PAGE = 'https://www.gov.br/anp/pt-br/centrais-de-conteudo/dados-abertos/importacoes-e-exportacoes';
 const ANP_TRADE_CSV = 'https://www.gov.br/anp/ie/derivados/importacoes-exportacoes-derivados-2026.csv';
-const ANP_PRICE_PAGE = 'https://www.gov.br/anp/pt-br/assuntos/precos-e-defesa-da-concorrencia/precos/levantamento-de-precos-de-combustiveis-ultimas-semanas-pesquisadas';
+// ANP has moved the weekly price page between /precos/ and /arquivos-precos/
+// and back, so the seeder tries both and takes the first that links a workbook.
+const ANP_PRICE_DIR = 'https://www.gov.br/anp/pt-br/assuntos/precos-e-defesa-da-concorrencia';
+const ANP_PRICE_PAGES = ['precos', 'arquivos-precos'].map(dir => `${ANP_PRICE_DIR}/${dir}/levantamento-de-precos-de-combustiveis-ultimas-semanas-pesquisadas`);
+const ANP_PRICE_PAGE = ANP_PRICE_PAGES[0];
 const ANP_WORKBOOK = 'https://www.gov.br/anp/arquivos/resumo_semanal_lpc_2026-10-19_2026-10-25.xlsx';
 const anpFetch = workbook => async url => new Response({
   [ANP_TRADE_PAGE]: `<a href="${ANP_TRADE_CSV}">csv</a>`,
@@ -346,6 +364,72 @@ function understatedZip(name, inflatedBytes) {
   return Buffer.concat([local, file, data, central, file, end]);
 }
 
+async function anpPriceWorkbook() {
+  const XLSX = await import('@e965/xlsx');
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+    ['DATA INICIAL', 'DATA FINAL', 'BRASIL', 'PRODUTO', 'NÚMERO DE POSTOS PESQUISADOS', 'UNIDADE DE MEDIDA', 'PREÇO MÉDIO REVENDA'],
+    [new Date('2026-11-29T00:00:00Z'), new Date('2026-12-05T00:00:00Z'), 'BRASIL', 'GASOLINA COMUM', 4600, 'R$/l', 6.49],
+  ], { cellDates: true }), 'BRASIL');
+  return Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx', UTC: true }));
+}
+// Serves the given routes and answers 404 for any other URL, as gov.br does.
+const routedFetch = routes => async url => (url in routes ? new Response(routes[url]) : new Response('Not found', { status: 404 }));
+const anpRoutes = (pricePage, workbook) => ({
+  [ANP_TRADE_PAGE]: `<a href="${ANP_TRADE_CSV}">csv</a>`,
+  [ANP_TRADE_CSV]: fixture('anpTradeCsv.csv'),
+  [pricePage]: `<a href="${ANP_WORKBOOK}">xlsx</a>`,
+  [ANP_WORKBOOK]: workbook,
+});
+
+describe('ANP weekly price page discovery', () => {
+  for (const [label, live] of [['/precos/', ANP_PRICE_PAGES[0]], ['/arquivos-precos/', ANP_PRICE_PAGES[1]]]) {
+    it(`publishes prices when only the ${label} page is served`, async () => {
+      const data = await fetchRegionalEnergyFeed('anp', { fetchFn: routedFetch(anpRoutes(live, await anpPriceWorkbook())), nowMs: Date.parse('2026-12-10T00:00:00Z') });
+      const price = data.observations.find(p => p.metric === 'fuel.retail_price');
+      assert.deepEqual(price, { metric: 'fuel.retail_price', period: '2026-12-05', value: 6.49, unit: 'BRL/l', area: 'GASOLINA COMUM' });
+      assert.ok(data.observations.some(p => p.metric === 'fuel.imports'));
+    });
+  }
+
+  it('skips a served page that links no workbook', async () => {
+    const routes = anpRoutes(ANP_PRICE_PAGES[1], await anpPriceWorkbook());
+    routes[ANP_PRICE_PAGES[0]] = '<p>Página em manutenção</p>';
+    const data = await fetchRegionalEnergyFeed('anp', { fetchFn: routedFetch(routes), nowMs: Date.parse('2026-12-10T00:00:00Z') });
+    assert.ok(data.observations.some(p => p.metric === 'fuel.retail_price'));
+  });
+
+  it('fails with a clear error when every known price page is missing', async () => {
+    const routes = anpRoutes(`${ANP_PRICE_DIR}/elsewhere`, await anpPriceWorkbook());
+    await assert.rejects(
+      fetchRegionalEnergyFeed('anp', { fetchFn: routedFetch(routes) }),
+      err => err.code === 'ANP_PRICE_PAGE_NOT_FOUND' && /^ANP_PRICE_PAGE_NOT_FOUND: /.test(err.message),
+    );
+  });
+
+  it('moves past a page that errors to one that serves the workbook', async () => {
+    const routes = anpRoutes(ANP_PRICE_PAGES[1], await anpPriceWorkbook());
+    const fetchFn = async url => (url === ANP_PRICE_PAGES[0] ? new Response('busy', { status: 503 }) : routedFetch(routes)(url));
+    const data = await fetchRegionalEnergyFeed('anp', { fetchFn, nowMs: Date.parse('2026-12-10T00:00:00Z') });
+    assert.ok(data.observations.some(p => p.metric === 'fuel.retail_price'));
+  });
+
+  it('reports an outage rather than a missing page when no path serves the workbook', async () => {
+    const routes = anpRoutes(`${ANP_PRICE_DIR}/elsewhere`, await anpPriceWorkbook());
+    const fetchFn = async url => (url === ANP_PRICE_PAGES[0] ? new Response('busy', { status: 503 }) : routedFetch(routes)(url));
+    await assert.rejects(fetchRegionalEnergyFeed('anp', { fetchFn }), /anp provider HTTP 503/);
+  });
+
+  it('fails on a network error instead of trying the next path', async () => {
+    const routes = anpRoutes(ANP_PRICE_PAGES[1], await anpPriceWorkbook());
+    const fetchFn = async url => {
+      if (url === ANP_PRICE_PAGES[0]) throw new TypeError('fetch failed');
+      return routedFetch(routes)(url);
+    };
+    await assert.rejects(fetchRegionalEnergyFeed('anp', { fetchFn }), /fetch failed/);
+  });
+});
+
 describe('ANP workbook bounds', () => {
   it('measures real inflation instead of the sizes a workbook declares', async () => {
     const bomb = understatedZip('xl/worksheets/sheet1.xml', 60_000_000);
@@ -354,15 +438,16 @@ describe('ANP workbook bounds', () => {
   });
 
   it('reads sheet rows by their cells, not up to their last column', async () => {
-    const { default: ExcelJS } = await import('exceljs');
-    const book = new ExcelJS.Workbook();
-    const sheet = book.addWorksheet('BRASIL');
+    const XLSX = await import('@e965/xlsx');
+    const book = XLSX.utils.book_new();
     // Every row's only cell sits in column XFD (16,384). Densifying 3,000 such
     // rows needs about 400 MB, far beyond the child's heap.
-    for (let r = 1; r <= 3000; r++) sheet.getCell(r, 16384).value = r;
+    const sheet = { '!ref': 'XFD1:XFD3000' };
+    for (let r = 1; r <= 3000; r++) sheet[`XFD${r}`] = { t: 'n', v: r };
+    XLSX.utils.book_append_sheet(book, sheet, 'BRASIL');
     const dir = mkdtempSync(join(tmpdir(), 'anp-wide-'));
     const workbook = join(dir, 'wide.xlsx');
-    writeFileSync(workbook, Buffer.from(await book.xlsx.writeBuffer()));
+    writeFileSync(workbook, Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx', UTC: true })));
     const child = spawnSync(process.execPath, ['--max-old-space-size=160', '--input-type=module', '-e', `
       import { readFileSync } from 'node:fs';
       import { fetchRegionalEnergyFeed } from './scripts/_regional-energy-source.mjs';

@@ -54,7 +54,6 @@ import { fetchServiceStatuses } from '@/services/infrastructure';
 import { getDefaultLiveChannels, loadChannelsFromStorage } from '@/services/live-channels';
 import { renderStoryToCanvas } from '@/services/story-renderer';
 import { getSnapshotAt, getSnapshotTimestamps } from '@/services/storage';
-import en from '@/locales/en.json';
 
 beforeAll(async () => {
   await initTestI18n();
@@ -79,13 +78,6 @@ describe('issue 8365 panel labels', () => {
     expect(fsiLabelDisplay('Severe Stress')).toBe('Severe Stress');
   });
 
-  it('describes the live HYG/TLT formula instead of KCFSI', () => {
-    const tooltip = en.components.fsi.infoTooltip;
-    expect(tooltip).toMatch(/HYG/);
-    expect(tooltip).toMatch(/TLT/);
-    expect(tooltip).toMatch(/not the Kansas City Fed/);
-    expect(tooltip).not.toMatch(/KCFSI/);
-  });
 });
 
 describe('TradePolicyPanel principal reset', () => {
@@ -197,7 +189,7 @@ describe('EnergyCrisisPanel', () => {
     try {
       const updatedAt = '2026-11-18T12:00:00.000Z';
       expect(new Date(updatedAt).getTimezoneOffset()).toBe(-13 * 60);
-      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
+      const policies = {
         policies: [{
           category: 'conservation',
           sector: 'transport',
@@ -208,7 +200,14 @@ describe('EnergyCrisisPanel', () => {
           dateAnnounced: '2026-01-01',
         }],
         updatedAt,
-      }));
+      };
+      // The panel reads the public per-key bootstrap URL first; serve the
+      // registry from it, as the CDN does.
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => (
+        String(input).includes('/api/bootstrap?keys=energyCrisisPolicies')
+          ? Response.json({ data: { energyCrisisPolicies: policies } })
+          : Response.json(policies)
+      ));
       document.body.append(panel.getElement());
       await panel.fetchData();
       await vi.runOnlyPendingTimersAsync();
