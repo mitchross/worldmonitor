@@ -14,7 +14,7 @@
  */
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 import en from '@/locales/en.json';
 
 import { useChineseCatalogue } from './helpers/i18n.mts';
@@ -32,8 +32,6 @@ const generateSummary = vi.fn(
 vi.mock('@/services', () => ({
   analysisWorker: { clusterNews: vi.fn(async () => []) },
   enrichWithVelocityML: vi.fn(async (clusters: unknown) => clusters),
-  getClusterAssetContext: vi.fn(() => null),
-  MAX_DISTANCE_KM: 100,
   activityTracker: {
     register: vi.fn(),
     unregister: vi.fn(),
@@ -45,8 +43,14 @@ vi.mock('@/services', () => ({
     shouldHighlight: vi.fn(() => false),
     isNewItem: vi.fn(() => false),
   },
+}));
+vi.mock('@/services/summarization', () => ({
   generateSummary,
   translateText,
+}));
+vi.mock('@/services/related-assets', () => ({
+  getClusterAssetContext: vi.fn(() => null),
+  MAX_DISTANCE_KM: 100,
   preloadRelatedAssetTables: vi.fn(async () => {}),
 }));
 
@@ -83,7 +87,7 @@ let NewsPanel: typeof import('@/components/NewsPanel')['NewsPanel'];
 
 beforeAll(async () => {
   await useChineseCatalogue('zh-TW');
-  i18next.addResourceBundle('en', 'translation', en);
+  i18nEngine.addResourceBundle('en', en);
   ({ NewsPanel } = await import('@/components/NewsPanel'));
 });
 

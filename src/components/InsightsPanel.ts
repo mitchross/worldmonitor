@@ -223,7 +223,7 @@ export class InsightsPanel extends Panel {
     this.setSafeContent(unsafeRawHtml(
       this.renderWorldBrief(brief, sources, scope),
       'renderWorldBrief formats and links the cached summary (#4890 early brief paint)',
-    ));
+    ), () => this.reportDataPainted());
   }
 
   private extractISQInput(cluster: ClusteredEvent): SignalQualityInput {
@@ -404,7 +404,7 @@ export class InsightsPanel extends Panel {
         this.setSafeContent(unsafeRawHtml(
           this.renderWorldBrief(serverInsights.worldBrief, InsightsPanel.serverBriefSources(serverInsights), 'world'),
           'renderWorldBrief formats and links the server summary (#7118 pre-sentiment paint)',
-        ));
+        ), () => this.reportDataPainted());
       }
 
       let sentiments: Array<{ label: string; score: number }> | null = null;
@@ -623,7 +623,7 @@ export class InsightsPanel extends Panel {
         ${breakingHtml}
       </div>
       ${missedHtml}
-    `, 'legacy Panel.setContent() migration'));
+    `, 'legacy Panel.setContent() migration'), () => this.reportDataPainted());
   }
 
   private renderServerInsights(
@@ -668,7 +668,7 @@ export class InsightsPanel extends Panel {
         ${storiesHtml}
       </div>
       ${missedHtml}
-    `, 'legacy Panel.setContent() migration'));
+    `, 'legacy Panel.setContent() migration'), () => this.reportDataPainted());
   }
 
   private renderServerStories(
@@ -745,17 +745,17 @@ export class InsightsPanel extends Panel {
   private renderServerStats(insights: ServerInsights): string {
     return `
       <div class="insights-stats">
-        <div class="insight-stat">
-          <span class="insight-stat-value">${insights.multiSourceCount}</span>
-          <span class="insight-stat-label">${t('components.insights.multiSource')}</span>
+        <div class="insight-stat panel-stat">
+          <span class="insight-stat-value panel-stat-value">${insights.multiSourceCount}</span>
+          <span class="insight-stat-label panel-stat-label">${t('components.insights.multiSource')}</span>
         </div>
-        <div class="insight-stat">
-          <span class="insight-stat-value">${insights.fastMovingCount}</span>
-          <span class="insight-stat-label">${t('components.insights.fastMoving')}</span>
+        <div class="insight-stat panel-stat">
+          <span class="insight-stat-value panel-stat-value">${insights.fastMovingCount}</span>
+          <span class="insight-stat-label panel-stat-label">${t('components.insights.fastMoving')}</span>
         </div>
-        <div class="insight-stat">
-          <span class="insight-stat-value">${insights.clusterCount}</span>
-          <span class="insight-stat-label">${t('components.insights.clusters')}</span>
+        <div class="insight-stat panel-stat">
+          <span class="insight-stat-value panel-stat-value">${insights.clusterCount}</span>
+          <span class="insight-stat-label panel-stat-label">${t('components.insights.clusters')}</span>
         </div>
       </div>
     `;
@@ -915,18 +915,18 @@ export class InsightsPanel extends Panel {
 
     return `
       <div class="insights-stats">
-        <div class="insight-stat">
-          <span class="insight-stat-value">${multiSource}</span>
-          <span class="insight-stat-label">${t('components.insights.multiSource')}</span>
+        <div class="insight-stat panel-stat">
+          <span class="insight-stat-value panel-stat-value">${multiSource}</span>
+          <span class="insight-stat-label panel-stat-label">${t('components.insights.multiSource')}</span>
         </div>
-        <div class="insight-stat">
-          <span class="insight-stat-value">${fastMoving}</span>
-          <span class="insight-stat-label">${t('components.insights.fastMoving')}</span>
+        <div class="insight-stat panel-stat">
+          <span class="insight-stat-value panel-stat-value">${fastMoving}</span>
+          <span class="insight-stat-label panel-stat-label">${t('components.insights.fastMoving')}</span>
         </div>
         ${alerts > 0 ? `
-        <div class="insight-stat alert">
-          <span class="insight-stat-value">${alerts}</span>
-          <span class="insight-stat-label">${t('components.insights.alertsLabel')}</span>
+        <div class="insight-stat panel-stat alert">
+          <span class="insight-stat-value panel-stat-value">${alerts}</span>
+          <span class="insight-stat-label panel-stat-label">${t('components.insights.alertsLabel')}</span>
         </div>
         ` : ''}
       </div>

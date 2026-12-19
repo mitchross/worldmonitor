@@ -9,6 +9,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { CHOKEPOINT_REGISTRY } from '../src/config/chokepoint-registry.ts';
+import { corpusHandoffAttributes, renderCorpusProductHandoff, withCorpusContentAttribution } from './lib/corpus-product-handoff.mjs';
 import { SITUATION_PAGE_PATH, situationSections } from './situation-page/sections.mjs';
 
 const SITUATION_SECTIONS = situationSections(CHOKEPOINT_REGISTRY);
@@ -16,7 +17,7 @@ const SITUATION_SECTIONS = situationSections(CHOKEPOINT_REGISTRY);
 export { SITUATION_PAGE_PATH };
 
 /** Bump when the page copy changes so its lastmod advances without touching every sibling. */
-export const SITUATION_CONTENT_VERSION = '2026-11-26';
+export const SITUATION_CONTENT_VERSION = '2026-12-15';
 
 /** Every file whose change alters this page's HTML, for its lastmod clock. */
 export const SITUATION_PAGE_INPUT_PATHS = Object.freeze([
@@ -28,7 +29,7 @@ export const SITUATION_PAGE_INPUT_PATHS = Object.freeze([
 /**
  * The regions a crisis tracker is filed under. Each `id` is the anchor of a
  * region section, so a "monitor the situation middle east" query has a target.
- * A tracker's region comes from `region` in shared/crawlable-crises.json; the
+ * A tracker's region comes from `region` in scripts/shared/crawlable-crises.json; the
  * registry loader rejects any value outside this list.
  */
 export const CRISIS_REGIONS = Object.freeze([
@@ -45,8 +46,8 @@ export const CRISIS_REGION_IDS = Object.freeze(CRISIS_REGIONS.map((region) => re
 // answer engine that read only those credited a product called "Monitor the
 // Situation" and never said World Monitor.
 const H1 = 'Monitor the situation with World Monitor';
-export const TITLE = 'Monitor the Situation: World Monitor Live Conflict Board';
-export const DESCRIPTION = `World Monitor's free live board: conflict trackers for ${listPhrase(CRISIS_REGIONS.map((region) => regionName(region)))}, with headlines, chokepoints and outages.`;
+export const TITLE = 'Monitor the Situation: Live Conflict Board | World Monitor';
+export const DESCRIPTION = `Monitoring the situation? World Monitor's free live conflict board for ${listPhrase(CRISIS_REGIONS.map((region) => regionName(region)))}, plus chokepoints and outages.`;
 
 function regionName(region) {
   return region.id === 'europe' || region.id === 'asia' || region.id === 'africa' ? region.label : `the ${region.label}`;
@@ -182,9 +183,23 @@ export function renderSituationPage({ baseUrl, lastmod, tpl, crises, livePulse, 
     section.slug,
     section.renderSection(section.published(livePulse, { hubRows }), { live: false }),
   ]));
+  const dashboardHref = withCorpusContentAttribution(baseUrl, '/dashboard', {
+    source: 'worldmonitor-crises',
+    campaign: 'monitor-the-situation',
+    destination: 'dashboard',
+    placement: 'hub-cta-dashboard',
+  });
   const body = `      <p class="eyebrow">Live board</p>
       <h1>${escapeHtml(H1)}</h1>
-      <p class="lede">World Monitor is a free live board of what is happening in the world now: conflicts, shipping chokepoints, internet outages and breaking headlines, with the time each reading was taken. The <a href="/dashboard">live map</a> shows the same data with event-level detail and needs no account.</p>
+      <p class="lede">Monitoring the situation, the joke about refreshing the news you cannot change, works better with sources. World Monitor is a free live board of what is happening in the world now: conflicts, shipping chokepoints, internet outages and breaking headlines, with the time each reading was taken. The <a ${corpusHandoffAttributes({ source: 'worldmonitor-crises', campaign: 'monitor-the-situation', destination: 'dashboard', placement: 'hub-cta-dashboard' }, escapeHtml)} href="${escapeHtml(dashboardHref)}">live map</a> shows the same data with event-level detail and needs no account.</p>
+${renderCorpusProductHandoff({
+  baseUrl,
+  source: 'worldmonitor-crises',
+  campaign: 'monitor-the-situation',
+  placementPrefix: 'hub-cta',
+  escapeHtml,
+  proLabel: 'Explore Pro real-time alerts',
+})}
       <p class="coverage">${coverageSentence(crises, (crisis) => `<a href="/crises/${escapeHtml(crisis.slug)}/">${escapeHtml(crisis.shortTitle)}</a>`)}</p>
 ${sections.headlines}
       <h2 id="active-situations">Active situations</h2>
@@ -205,7 +220,7 @@ ${sections.outages}
       <p>To monitor the situation is to keep watching a developing event, usually a conflict, a disaster or a market shock, as new reports arrive. The phrase spread online as a joke about people who refresh the news constantly without being able to change anything. This page is the version with sources: every reading above names where it came from and when it was taken, and nothing on it is a forecast.</p>
       <h2 id="faq">Questions</h2>
 ${renderFaq(faqs, escapeHtml)}
-      <p class="source">Published readings: ${escapeHtml(snapshotPath)}. Live readings replace them at request time from the World Monitor public API; a section whose source is unavailable keeps its published reading. Chokepoint scoring: <a href="/docs/methodology/chokepoints">methodology</a>. Crisis scope: <a href="https://github.com/koala73/worldmonitor/blob/main/shared/crawlable-crises.json">crisis registry</a>.</p>`;
+      <p class="source">Published readings: ${escapeHtml(snapshotPath)}. Live readings replace them at request time from the World Monitor public API; a section whose source is unavailable keeps its published reading. Chokepoint scoring: <a href="/docs/methodology/chokepoints">methodology</a>. Crisis scope: <a href="https://github.com/koala73/worldmonitor/blob/main/scripts/shared/crawlable-crises.json">crisis registry</a>.</p>`;
   return pageDocument({
     baseUrl,
     path: SITUATION_PAGE_PATH,

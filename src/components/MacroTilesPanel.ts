@@ -4,11 +4,11 @@ import type {
 import { Panel } from './Panel';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
 import { EconomicServiceClient } from '@/services/generated-rpc-clients';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { getEurostatCountryData } from '@/services/economic';
 import type { GetEurostatCountryDataResponse } from '@/services/economic';
-import { getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated } from '@/services/bootstrap';
 import {
   chinaTileHtml,
   hasChinaMacroData,
@@ -36,7 +36,7 @@ type DeltaUnit = 'pp' | 'billions';
 
 const DELTA_UNITS: Record<DeltaUnit, { digits: number; format: (magnitude: number) => string }> = {
   pp: { digits: 2, format: (m) => `${m.toFixed(2)} pp` },
-  billions: { digits: 0, format: (m) => `${m.toLocaleString(undefined, { maximumFractionDigits: 0 })}B` },
+  billions: { digits: 0, format: (m) => `${m.toLocaleString(getLocale(), { maximumFractionDigits: 0 })}B` },
 };
 
 function roundHalfAway(v: number, digits: number): number {
@@ -49,7 +49,7 @@ function pctFmt(v: number): string {
 }
 
 function gdpFmt(v: number): string {
-  return `$${v.toLocaleString(undefined, { maximumFractionDigits: 0 })}B`;
+  return `$${v.toLocaleString(getLocale(), { maximumFractionDigits: 0 })}B`;
 }
 
 function yearEarlierMonth(date: string): string {
@@ -95,11 +95,11 @@ function tileHtml(tile: MacroTile): string {
   const delta = change?.rounded ?? null;
   const deltaStr = change ? `${change.text} vs prior` : '';
   const changeClass = delta !== null ? deltaClass(delta, tile.lowerIsBetter, tile.neutral ?? false) : 'neutral';
-  return `<div class="macro-summary-card">
+  return `<div class="macro-summary-card panel-stat">
     <div class="macro-summary-head">
-      <span class="indicator-name">${escapeHtml(tile.label)}</span>
+      <span class="indicator-name panel-stat-label">${escapeHtml(tile.label)}</span>
     </div>
-    <div class="macro-summary-value">${val}</div>
+    <div class="macro-summary-value panel-stat-value">${val}</div>
     ${deltaStr ? `<div class="macro-summary-change ${changeClass}">${escapeHtml(deltaStr)}</div>` : ''}
     <div class="indicator-date">${escapeHtml(tile.date)}</div>
   </div>`;
@@ -188,16 +188,19 @@ export class MacroTilesPanel extends Panel {
     this.showLoading();
     try {
       const client = getEconomicClient();
-      const hydratedMacro = getHydratedData('chinaMacro');
-      const hydratedCalendar = getHydratedData('chinaReleaseCalendar');
-      const hydratedChina = normalizeHydratedChina(hydratedMacro, hydratedCalendar);
+      const china = Promise.all([
+        ensureHydrated('chinaMacro'),
+        ensureHydrated('chinaReleaseCalendar'),
+      ]).then(([hydratedMacro, hydratedCalendar]) => (
+        normalizeHydratedChina(hydratedMacro, hydratedCalendar) ?? client.getChinaMacroSnapshot({})
+      ));
       const [fredResp, eurostatResp, chinaResp] = await Promise.allSettled([
         client.getFredSeriesBatch({
           seriesIds: ['CPIAUCSL', 'UNRATE', 'GDP', 'FEDFUNDS', 'ESTR'],
           limit: 14,
         }),
         getEurostatCountryData(),
-        hydratedChina ?? client.getChinaMacroSnapshot({}),
+        china,
       ]);
 
       const results = fredResp.status === 'fulfilled' ? (fredResp.value.results ?? {}) : {};

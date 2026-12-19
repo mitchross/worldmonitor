@@ -13,6 +13,8 @@
     "cached": "CACHED",
     "unavailable": "UNAVAILABLE",
     "search": "Search",
+    "searchPlaceholder": "Search country, topic, ticker, panel…",
+    "searchMobilePlaceholder": "Search country, topic…",
     "settings": "SETTINGS",
     "sources": "SOURCES",
     "copyLink": "Link",
@@ -132,6 +134,7 @@
     "etfFlows": "Bitcoin fund flows",
     "stablecoins": "Stablecoins",
     "deduction": "Deduct Situation",
+    "mediaPerspective": "Media Perspective",
     "wsbTickerScanner": "WallStreetBets ticker scanner",
     "ucdpEvents": "Armed Conflict Events",
     "giving": "Global Giving",
@@ -140,6 +143,7 @@
     "populationExposure": "Population Exposure",
     "securityAdvisories": "Security Advisories",
     "orefSirens": "Israel Sirens",
+    "ukraineSirens": "Ukraine Sirens",
     "telegramIntel": "Telegram Intel",
     "xIntel": "X News Accounts",
     "startups": "Startups & venture capital",
@@ -245,7 +249,6 @@
     "security": "Mil. Activity",
     "information": "Information",
     "shareStory": "Share story",
-    "exportImage": "Export Image",
     "exportPdf": "Export PDF",
     "new": "NEW",
     "live": "LIVE",
@@ -273,8 +276,8 @@
     "features": {
       "orefSirens1": "Real-time Israel missile & rocket alerts",
       "orefSirens2": "Siren zone mapping with threat classification",
-      "telegramIntel1": "Curated Telegram open-source intelligence channels",
-      "telegramIntel2": "Near-real-time conflict & geopolitical updates",
+      "ukraineSirens1": "Real-time per-oblast Ukrainian air-raid alerts",
+      "ukraineSirens2": "DST-aware Kyiv feed with staleness & frozen-upstream guards",
       "xIntel1": "Curated X news accounts",
       "xIntel2": "API-fresh posts and permalinks"
     }
@@ -282,7 +285,7 @@
   "auth": {
     "signIn": "Sign In",
     "createAccount": "Create account",
-    "freeReason": "Free: save your layout, follow countries, get alerts",
+    "freeReason": "Free: save layout & alerts",
     "settings": "Settings",
     "planBilling": "Plan & billing"
   },
@@ -508,6 +511,7 @@
     },
     "panel": {
       "addPanel": "Add Panel",
+      "addPanelsMore": "Add panels ({{count}} more)",
       "closePanel": "Close panel",
       "collapsePanel": "Collapse panel",
       "dragToResize": "Drag to resize (double-click to reset)",
@@ -521,7 +525,7 @@
       "tagline": "plus WM Analyst, alert rules and MCP for Claude",
       "cta": "Upgrade to Pro →",
       "dismiss": "Dismiss",
-      "promoBadge": "Black Friday",
+      "promoBadge": "Black Friday Extended",
       "promoHeadline": "{{savings}}% off Pro for your first year",
       "promoTagline": "{{perMonth}} a month instead of {{monthly}}, billed yearly. Cancel anytime. Ends {{date}}.",
       "promoHeadlineYearlyOnly": "{{percent}}% off Pro Yearly for your first year",
@@ -688,7 +692,7 @@
       "title": "Intelligence Findings"
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Internet Disruptions</strong> Real-time internet outages, DDoS attacks, and traffic anomalies from global network monitoring:<ul><li><strong>Outages</strong>: BGP-detected connectivity failures by country</li><li><strong>DDoS</strong>: Volumetric attack reports by protocol and vector</li><li><strong>Anomalies</strong>: Unusual traffic patterns from Cloudflare Radar</li></ul>"
+      "infoTooltip": "<strong>Internet Disruptions</strong> Real-time internet outages, DDoS attacks, and traffic anomalies from global network monitoring:<ul><li><strong>Outages</strong>: Cloudflare Radar outage reports by country, compared with IODA reachability measurements when IODA data is available</li><li><strong>DDoS</strong>: Volumetric attack reports by protocol and vector</li><li><strong>Anomalies</strong>: Unusual traffic patterns from Cloudflare Radar</li></ul>"
     },
     "investments": {
       "infoTooltip": "Database of Saudi Arabia and UAE foreign direct investments in global critical infrastructure. Click a row to fly to the investment on the map."
@@ -728,6 +732,9 @@
     },
     "orefSirens": {
       "infoTooltip": "<strong>Israel Sirens</strong><br>Real-time rocket and missile siren alerts from Israel Home Front Command.<br><br>Data is polled every 10 seconds. A pulsing red indicator means active sirens are sounding."
+    },
+    "ukraineSirens": {
+      "infoTooltip": "<strong>Ukraine Sirens</strong><br>Per-oblast Ukrainian air-raid alerts via Ubilling Aerial Alerts, polled every 15 seconds.<br><br>Excludes continuous 2022 standing alerts (Luhansk oblast, Sevastopol, Crimea) and holds cleared alerts for 90 seconds to prevent flickering."
     },
     "pizzint": {
       "title": "Pentagon Pizza Index"
@@ -807,9 +814,6 @@
     },
     "ucdpEvents": {
       "infoTooltip": "<strong>Armed Conflict Events</strong> Event-level conflict data from Uppsala University (UCDP).<ul><li><strong>State-Based</strong>: Government vs rebel group</li><li><strong>Non-State</strong>: Armed group vs armed group</li><li><strong>One-Sided</strong>: Violence against civilians</li></ul>Deaths shown as best estimate (low-high range). ACLED duplicates are filtered out automatically."
-    },
-    "verification": {
-      "title": "Information Verification Checklist"
     },
     "worldClock": {
       "infoTooltip": "<strong>World Clock</strong> Live local times and market session status for major global financial centers. Shows open/closed status for NYSE, LSE, TSE, SGX, and other exchanges."
@@ -921,11 +925,6 @@
   "popups": {
     "cyberThreat": {
       "title": "CYBER THREAT"
-    },
-    "datacenter": {
-      "cluster": {
-        "title": "{{count}} Data Centers"
-      }
     },
     "gpsJamming": {
       "title": "Satellite navigation interference"

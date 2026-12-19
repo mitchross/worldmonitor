@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { decodeFeedEntry } from './shared/rss-feed-codec.mjs';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { getRedisCredentials, loadEnvFile, redisCommand, withRetry, SEED_REDIS_RETRY_ATTEMPTS } from './_seed-utils.mjs';
@@ -21,7 +22,7 @@ const QUALIFIED_HEADLINE_NAMES = {
   GN: ['guinea conakry'],
 };
 const RISK_KEY = 'risk:scores:sebuf:stale:v14';
-const RANKING_KEY = 'resilience:ranking:v29';
+export const RANKING_KEY = 'resilience:ranking:v30';
 const DIGEST_KEY = 'news:digest:v1:full:en';
 // The per-feed caches the digest builder writes (server/worldmonitor/news/v1/_rss-cache.ts).
 const FEED_KEY_PREFIX = 'rss:feed:v11:full:';
@@ -81,7 +82,7 @@ export async function readFeedPool(url, token, command = redisCommand, feeds = c
     if (!Array.isArray(result) || result.length !== keys.length) throw new Error('country history feed pool read failed');
     batch.forEach((feed, offset) => {
       const parse = raw => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
-      const rows = feedRows(parse(result[offset]), parse(result[offset + batch.length]));
+      const rows = feedRows(decodeFeedEntry(parse(result[offset])), parse(result[offset + batch.length]));
       if (!rows) return;
       feedsCached++;
       for (const row of rows) {
@@ -201,7 +202,7 @@ export function composeCountrySnapshots({ countries, risk, ranking, digest, pool
     return {
       countryCode, date: new Date(now).toISOString().slice(0, 10), capturedAt: now,
       ...(cii ? { cii: { score: cii.combinedScore, version: cii.methodologyVersion, observedAt: cii.computedAt } } : {}),
-      ...(res && validScore(res.overallScore) ? { resilience: { score: res.overallScore, version: ranking._scoreCacheIdentity, observedAt: rankingAt } } : {}),
+      ...(res && validScore(res.overallScore) ? { resilience: { score: res.overallScore, version: `${RANKING_KEY}|${ranking._scoreCacheIdentity}`, observedAt: rankingAt } } : {}),
       topEvents,
       keySignals: [!cii && 'cii_unavailable', (!res || !validScore(res.overallScore)) && 'resilience_unavailable', newsPartial && 'news_partial'].filter(Boolean),
     };

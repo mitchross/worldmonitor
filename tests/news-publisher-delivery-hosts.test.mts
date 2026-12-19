@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { __testing__, computeItemCredibilityScore, toProtoItem } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds';
-import catalog from '../shared/news-catalog.json' with { type: 'json' };
+import catalog from '../scripts/shared/news-catalog.json' with { type: 'json' };
 import { publisherFamilyFor, PUBLISHER_FAMILY_DOMAIN_TABLE } from '../shared/publisher-families.js';
 
 const require = createRequire(import.meta.url);
@@ -38,6 +38,8 @@ const DELIVERY_HOST_FEEDS = [
   ['El País', 'https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada', 'https://elpais.com/espana/2026-10-28/story.html'],
   ['News24', 'https://feeds.news24.com/articles/news24/TopStories/rss', 'https://www.news24.com/news24/southafrica/news/story-20261028'],
   ['Fast Company', 'https://feeds.feedburner.com/fastcompany/headlines', 'https://www.fastcompany.com/91000000/story'],
+  ['UNIAN', 'https://rss.unian.net/site/news_ukr.rss', 'https://www.unian.ua/world/story-13588848.html'],
+  ['BBC Ukrainian', 'https://feeds.bbci.co.uk/ukrainian/rss.xml', 'https://www.bbc.com/ukrainian/articles/c1234567890o'],
   ['The Hacker News', 'https://feeds.feedburner.com/TheHackersNews', 'https://thehackernews.com/2026/10/story.html'],
 ] as const;
 
@@ -73,6 +75,34 @@ describe('publisher-link gate: feeds served from a delivery host keep their arti
     assert.equal(dropped?.items[0]?.link, '');
   });
 
+  it('keeps episode links for direct podcast feeds on shared podcast hosts and rejects unrelated hosts', () => {
+    const cases: Array<[string, string, string[] | undefined]> = [
+      ['All-In Podcast', 'https://allinchamathjason.libsyn.com/episode-1', ['allinchamathjason.libsyn.com']],
+      ['a16z Insights', 'https://a16z.simplecast.com/episodes/episode-1', ['a16z.simplecast.com']],
+      ['Hard Fork (NYT)', 'https://www.nytimes.com/column/hard-fork', undefined],
+    ];
+    for (const [name, episode, expectedLinkHosts] of cases) {
+      const feed = (Object.values(VARIANT_FEEDS.tech ?? {}).flat() as Array<{ name: string; url: string; linkHosts?: string[] }>)
+        .find((entry) => entry.name === name);
+      assert.ok(feed, `${name} has a server placement`);
+      if (expectedLinkHosts) assert.deepEqual(feed.linkHosts, expectedLinkHosts);
+      const kept = __testing__.parseRssXml(rssWithLink(episode), feed, 'tech');
+      assert.equal(kept?.items[0]?.link, episode, `${name} keeps episode link at parse`);
+      assert.equal(
+        __testing__.storyTrackLinkForPersist({ link: episode, source: feed.name, originPublisher: '', originPublisherTrusted: false }),
+        episode,
+        `${name} keeps episode link at persist`,
+      );
+      const dropped = __testing__.parseRssXml(rssWithLink('https://evil.example/episode'), feed, 'tech');
+      assert.equal(dropped?.items[0]?.link, '', `${name} drops unrelated host at parse`);
+      assert.equal(
+        __testing__.storyTrackLinkForPersist({ link: 'https://evil.example/episode', source: feed.name, originPublisher: '', originPublisherTrusted: false }),
+        '',
+        `${name} drops unrelated host at persist`,
+      );
+    }
+  });
+
   it('still blanks a link that leaves the publisher', () => {
     const [name, url] = DELIVERY_HOST_FEEDS[0];
     const result = __testing__.parseRssXml(rssWithLink('https://evil.example/npr.org'), { name, url, lang: 'en' }, 'full');
@@ -85,7 +115,7 @@ describe('publisher-link gate: feeds served from a delivery host keep their arti
 describe('every server feed on a delivery host names its publisher domains', () => {
   // Podcast hosts serve many shows and name no publisher; their items are
   // episodes, usually with no article link at all.
-  const SHARED_PODCAST_HOSTS = new Set(['rss.libsyn.com', 'rss.art19.com', 'feeds.megaphone.fm']);
+  const SHARED_PODCAST_HOSTS = new Set(['rss.libsyn.com', 'rss.art19.com', 'feeds.megaphone.fm', 'feeds.simplecast.com']);
   const DELIVERY_HOST = /^(feeds?|rss|newsfeed|moxie)\./;
 
   it('has a curated family domain for each one', () => {
@@ -246,7 +276,7 @@ describe('the relay scores a topic feed item on its original publisher (#10977)'
     const served = toProtoItem(__testing__.parseRssXml(xml('Al Arabiya English'), feed, 'energy')!.items[0]!);
     assert.equal(served.originPublisher, 'Al Arabiya');
     assert.equal(relaySource(served), 'Al Arabiya');
-    const relayTiers = { ...require('../shared/source-tiers.json'), ...require('../shared/x-account-source-tiers.json') };
+    const relayTiers = { ...require('../scripts/shared/source-tiers.json'), ...require('../shared/x-account-source-tiers.json') };
     assert.equal(relayTiers[relaySource(served)], 2);
   });
 
