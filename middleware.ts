@@ -3,7 +3,9 @@ import {
   DOCS_PUBLIC_ORIGIN,
   DOCS_UPSTREAM_ORIGIN,
   DOCS_UPSTREAM_TIMEOUT_MS,
+  filterDocsSitemapXml,
   isDocsFullDocumentRequest,
+  isDocsGeneratedApiEndpointPath,
   isDocsHtmlDocumentPath,
   rewriteDocsLocaleHtml,
   shouldTransformDocsUpstreamHtml,
@@ -13,16 +15,20 @@ import agentRequestPolicy from './shared/agent-request-policy.json';
 import { isMcpProductionAliasPath, normalizeMcpHost } from './shared/mcp-host-policy';
 import { chokepointStatusViewModel } from './scripts/crawlable-live-tools.mjs';
 import {
+  CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE,
+  chokepointAnswerHead,
   chokepointPulseRecord,
   renderChokepointLiveSection,
+  replaceChokepointAnswerHead,
   replaceChokepointLiveSection,
 } from './scripts/crawlable-chokepoint-live.mjs';
 import { liveTopicPageForPath, liveTopicReading } from './scripts/live-pages/index.mjs';
-import { replaceLiveSection } from './scripts/live-pages/common.mjs';
+import { liveHeaderSlug, renderLiveTopicHeader, replaceLiveSection, replaceLiveTopicHead } from './scripts/live-pages/common.mjs';
 import {
   PIZZA_INDEX_PAGE_PATH,
   PIZZA_INDEX_SLUG,
   PIZZA_INDEX_STATUS_PATH,
+  pizzaIndexLiveMeta,
   pizzaIndexReading,
   renderPizzaIndexSection,
   withoutExpiredPizzaIndex,
@@ -34,6 +40,18 @@ import {
   situationSections,
 } from './scripts/situation-page/sections.mjs';
 import { CHOKEPOINT_REGISTRY } from './src/config/chokepoint-registry';
+import {
+  CHOKEPOINT_HUB_LIVE_SLUG,
+  CHOKEPOINT_HUB_SOURCE_SLUG,
+  chokepointHubFaqs,
+  chokepointHubHead,
+  chokepointHubLiveRows,
+  chokepointHubStatics,
+  renderChokepointHubLiveSection,
+  renderChokepointHubSourceLine,
+  replaceChokepointHubHead,
+  replaceChokepointHubLd,
+} from './scripts/chokepoint-hub-live.mjs';
 import { firstTouchSetCookie } from './shared/acquisition-source';
 import { next } from '@vercel/functions/middleware';
 
@@ -107,9 +125,19 @@ const PUBLIC_API_PATHS = new Set([
   '/api/health',
   '/api/seed-contract-probe',
   '/api/internal/brief-why-matters',
+  '/api/internal/mcp',
   '/api/llms.txt',
   '/api/product-catalog',
   '/api/download.md',
+  // Public, unauthenticated (security: []) GET RPCs declared in OpenAPI and
+  // PUBLIC_NO_AUTH_RPC_PATHS (server/gateway.ts). Letting agents and scanners
+  // reach them past the bot-UA gate exposes live 200 responses with the
+  // origin's IETF RateLimit-Policy / RateLimit-Limit headers.
+  '/api/scorecard/v1/list-five-factor-scorecards',
+  '/api/scorecard/v1/get-five-factor-scorecard',
+  '/api/scorecard/v1/get-bloc-scorecard',
+  '/api/intelligence/v1/get-china-decision-signals',
+  '/api/resilience/v1/get-runtime-manifest',
 ]);
 
 function isMarkdownTwinBypass(pathname: string, method: string, ua: string): boolean {
@@ -389,6 +417,7 @@ function route(request: Request) {
 
     if (isLiveHtmlRequest(request, url)) {
       if (CHOKEPOINT_PAGE_PATH.test(url.pathname)) return liveChokepointPage(url);
+      if (url.pathname === CHOKEPOINT_HUB_PATH) return liveChokepointHubPage(url);
       if (url.pathname === SITUATION_PAGE_PATH) return liveSituationPage(url);
       if (url.pathname === PIZZA_INDEX_PAGE_PATH) return livePizzaIndexPage(url);
       const topic = liveTopicPageForPath(url.pathname);
@@ -466,13 +495,15 @@ function route(request: Request) {
       headers: {
         'Cache-Control': 'no-store',
         'CDN-Cache-Control': 'no-store',
+        'RateLimit-Policy': '"default";q=600;w=60',
+        'RateLimit-Limit': '600',
         'X-Content-Type-Options': 'nosniff',
       },
     });
   }
 }
 
-function docsResponseHeaders(upstream: Response, host: string): Headers {
+function docsResponseHeaders(upstream: Response, host: string, pathname = ''): Headers {
   const headers = new Headers(upstream.headers);
   // Keep vendor cookies and routing directives out of the app response.
   for (const name of upstream.headers.keys()) {
@@ -480,9 +511,12 @@ function docsResponseHeaders(upstream: Response, host: string): Headers {
       headers.delete(name);
     }
   }
+  const existingRobots = headers.get('x-robots-tag');
   if (host !== new URL(DOCS_PUBLIC_ORIGIN).hostname) {
-    const robots = headers.get('x-robots-tag');
-    headers.set('x-robots-tag', robots ? `noindex, ${robots}` : 'noindex');
+    headers.set('x-robots-tag', existingRobots ? `noindex, ${existingRobots}` : 'noindex');
+  } else if (isDocsGeneratedApiEndpointPath(pathname)) {
+    const directive = 'noindex, follow';
+    headers.set('x-robots-tag', existingRobots ? `${directive}, ${existingRobots}` : directive);
   }
   const varyParts = new Set(
     (headers.get('vary') ?? '').split(',').map((part) => part.trim().toLowerCase()).filter(Boolean),
@@ -500,6 +534,8 @@ function docsResponseHeaders(upstream: Response, host: string): Headers {
 // section re-rendered from the current public reading; any failure serves the
 // built page unchanged.
 const CHOKEPOINT_PAGE_PATH = /^\/chokepoints\/[a-z0-9-]+\/$/;
+// The hub table, its FAQ answers and their JSON-LD state the same weekly pulse.
+const CHOKEPOINT_HUB_PATH = '/chokepoints/';
 // The inner fetch of the built page uses this query marker so it skips this
 // branch. A URL rather than a header keeps the built and live variants under
 // different cache keys; a shared cache never answers a page request with the
@@ -599,12 +635,54 @@ function liveChokepointPage(url: URL): Promise<Response> {
     // Missing row, stale snapshot, or out-of-range score: the view model throws
     // rather than return a reading it cannot vouch for.
     const view = chokepointStatusViewModel(await fetchPublicReading(url, CHOKEPOINT_STATUS_PUBLIC_PATH), id);
+    const pulse = chokepointPulseRecord(view);
+    const answerHead = sectionAttribute(html, CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE) === 'true';
+    // The built head states the built reading. When the live reading cannot
+    // fill the head, the built page is served whole so head and answer agree.
+    const head = answerHead ? chokepointAnswerHead({ displayName, pulse }) : null;
+    if (answerHead && head === null) return null;
     const section = renderChokepointLiveSection({
       chokepoint: { id, displayName },
-      pulse: chokepointPulseRecord(view),
+      pulse,
       live: true,
+      answerHead,
     });
-    return replaceChokepointLiveSection(html, section);
+    const live = replaceChokepointLiveSection(html, section);
+    if (live === null || head === null) return live;
+    return replaceChokepointAnswerHead(live, { ...head, dateModified: pulse.asOf.slice(0, 10) });
+  });
+}
+
+/**
+ * /chokepoints/ with every place that states the reading re-rendered from the
+ * current public reading: FAQ answers, status table, source line, FAQPage and
+ * ItemList JSON-LD. All or nothing: a missing or unpublishable row, or a page
+ * whose markers or JSON-LD nodes are not where the build puts them, serves
+ * the built page whole.
+ */
+function liveChokepointHubPage(url: URL): Promise<Response> {
+  return liveHtmlPage(url, CHOKEPOINT_HUB_LIVE_SLUG, async (html) => {
+    const idForName = new Map(CHOKEPOINT_REGISTRY.map((entry) => [entry.displayName, entry.id]));
+    const statics = chokepointHubStatics(html, (displayName) => idForName.get(displayName));
+    // Every registry waterway exactly once, or the built page stays.
+    if (statics.length !== idForName.size || new Set(statics.map((entry) => entry.id).filter(Boolean)).size !== idForName.size) return null;
+    const rows = chokepointHubLiveRows(await fetchPublicReading(url, CHOKEPOINT_STATUS_PUBLIC_PATH), statics);
+    const asOf = rows.map((row) => row.asOf).sort().reverse()[0]!;
+    let next = replaceLiveSection(html, CHOKEPOINT_HUB_LIVE_SLUG, renderChokepointHubLiveSection(rows, { live: true }));
+    if (next === null) return null;
+    const sourceMatch = next.match(/<p class="source" data-snapshot-source="([^"]*) ([^" ]*)">Sources: World Monitor weekly pulse snapshot/);
+    if (!sourceMatch) return null;
+    next = replaceLiveSection(next, CHOKEPOINT_HUB_SOURCE_SLUG, renderChokepointHubSourceLine({
+      live: true,
+      asOf,
+      snapshotPath: decodeAttribute(sourceMatch[1] ?? ''),
+      registryPath: decodeAttribute(sourceMatch[2] ?? ''),
+    }));
+    if (next === null) return null;
+    const head = chokepointHubHead({ count: rows.length, live: true });
+    next = replaceChokepointHubHead(next, head);
+    if (next === null) return null;
+    return replaceChokepointHubLd(next, rows, chokepointHubFaqs(rows, { live: true }), { description: head.description });
   });
 }
 
@@ -613,7 +691,11 @@ function liveTopicPage(url: URL, topic: LiveTopicPage): Promise<Response> {
     const record = liveTopicReading(topic, await fetchPublicReading(url, topic.statusPath));
     // An unpublishable reading (stale, empty) keeps the built page's dated one.
     if (record === null) return null;
-    return replaceLiveSection(html, topic.slug, topic.renderSection(record, { live: true }));
+    const next = replaceLiveSection(html, topic.slug, topic.renderSection(record, { live: true }));
+    if (next === null) return null;
+    const withHeader = replaceLiveSection(next, liveHeaderSlug(topic.slug), renderLiveTopicHeader(topic, record, { live: true })) ?? next;
+    const meta = topic.liveMeta?.(record) ?? null;
+    return meta ? replaceLiveTopicHead(withHeader, meta) : withHeader;
   });
 }
 
@@ -632,7 +714,12 @@ function livePizzaIndexPage(url: URL): Promise<Response> {
       view = null;
     }
     if (view === null) return withoutExpiredPizzaIndex(html);
-    return replaceLiveSection(html, PIZZA_INDEX_SLUG, renderPizzaIndexSection(view));
+    const next = replaceLiveSection(html, PIZZA_INDEX_SLUG, renderPizzaIndexSection(view));
+    if (next === null) return null;
+    // Stamp the live level into the title/meta too; fail-open inside
+    // replaceLiveTopicHead if the built head tags do not match.
+    const meta = pizzaIndexLiveMeta(view);
+    return meta ? replaceLiveTopicHead(next, meta) : next;
   });
 }
 
@@ -667,9 +754,10 @@ function liveSituationPage(url: URL): Promise<Response> {
 async function proxyDocs(request: Request, url: URL, host: string): Promise<Response> {
   const upstreamUrl = `${DOCS_UPSTREAM_ORIGIN}${url.pathname}${url.search}`;
   const forwardHeaders = new Headers({ 'accept-encoding': 'identity' });
+  const isDocsSitemap = url.pathname === '/docs/sitemap.xml';
   for (const name of [
     'accept', 'accept-language', 'user-agent', 'content-type',
-    'if-none-match', 'if-modified-since', 'range', 'if-range',
+    ...(isDocsSitemap ? [] : ['if-none-match', 'if-modified-since', 'range', 'if-range']),
     'rsc', 'next-router-state-tree', 'next-router-prefetch', 'next-router-segment-prefetch',
     'next-url', 'next-action', 'origin',
   ]) {
@@ -700,21 +788,28 @@ async function proxyDocs(request: Request, url: URL, host: string): Promise<Resp
       options.duplex = 'half';
     }
     const upstream = await fetch(upstreamUrl, options);
-    const headers = docsResponseHeaders(upstream, host);
+    const headers = docsResponseHeaders(upstream, host, url.pathname);
     headers.delete('connection');
     headers.delete('transfer-encoding');
 
     const rewriteHtml = upstream.status === 200 && request.method === 'GET'
       && isDocsHtmlDocumentPath(url.pathname) && isDocsFullDocumentRequest(request)
       && shouldTransformDocsUpstreamHtml(url.pathname, headers.get('content-type'));
+    const rewriteSitemap = upstream.status === 200 && request.method === 'GET'
+      && url.pathname === '/docs/sitemap.xml'
+      && (headers.get('content-type') ?? '').toLowerCase().includes('xml');
 
-    if (rewriteHtml || (upstream.body && headers.has('content-encoding'))) {
+    if (rewriteHtml || rewriteSitemap || (upstream.body && headers.has('content-encoding'))) {
       // Fetch already decoded the body. Do not advertise the upstream framing
       // after decoding or rewriting the document.
       headers.delete('content-encoding');
       headers.delete('content-length');
     }
-    const body = rewriteHtml ? rewriteDocsLocaleHtml(await upstream.text(), url.pathname) : upstream.body;
+    const body = rewriteHtml
+      ? rewriteDocsLocaleHtml(await upstream.text(), url.pathname)
+      : rewriteSitemap
+        ? filterDocsSitemapXml(await upstream.text())
+        : upstream.body;
     if (rewriteHtml) headers.set('x-wm-docs-locale-seo', '1');
 
     return new Response(body, {
@@ -732,6 +827,7 @@ async function proxyDocs(request: Request, url: URL, host: string): Promise<Resp
 export const config = {
   matcher: [
     '/mcp',
+    '/mcp/claude',
     '/api/:path*',
     '/docs/:path*',
     '/((?!api(?:/|$)|mcp(?:/|$)|.*\\.[^/]+$).*)',

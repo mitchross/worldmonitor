@@ -1,13 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { readFileSync as originalReadFileSync, existsSync, readdirSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { tmpdir } from 'node:os';
 import { MACHINE_READABLE_URLS } from '../scripts/build-sitemap.mjs';
 import { nonDefaultLandingLocales } from '../shared/indexable-landing-locales.ts';
 import { dirname, join, relative, resolve, sep } from 'node:path';
+import ts from 'typescript';
 function readFileSync(path, options) {
   const content = originalReadFileSync(path, options);
   if (typeof content === 'string') {
@@ -84,7 +85,7 @@ const frontendDockerfileSource = readFileSync(resolve(__dirname, '../docker/Dock
 const dockerignoreSource = readFileSync(resolve(__dirname, '../.dockerignore'), 'utf-8');
 const vercelIgnoreSource = readFileSync(resolve(__dirname, '../scripts/vercel-ignore.sh'), 'utf-8');
 const variantDashboardSource = readFileSync(resolve(__dirname, '../src/config/variant-dashboard-html.ts'), 'utf-8');
-const SPA_HTML_CACHE_SOURCE = '/((?!api|mcp|a2a|ask|oauth|assets|plugin/assets|blog|docs|country-instability-index|countries|chokepoints|compare|crises|tools|research|reference|changelog|sources|use-cases|accuracy|monitor-the-situation|src|tmp|server|embed|embed\\.html|favico|map-styles|data|textures|pro|sw\\.js|workbox-[a-f0-9]+\\.js|manifest\\.webmanifest|offline\\.html|robots\\.txt|robots\\.www\\.txt|robots\\.variant\\.txt|robots\\.api\\.txt|sitemap\\.xml|sitemap-main\\.xml|schemamap\\.xml|sandbox|llms\\.txt|llms-full\\.txt|llms\\*\\.txt|openapi\\.yaml|openapi\\.json|plugin\\.json|auth\\.md|pricing\\.md|support\\.md|ai-search\\.md|agents\\.md|developers\\.md|developers/llms\\.txt|mcp-server\\.md|openapi\\.md|sdks\\.md|world-monitor\\.md|api-versioning\\.md|agent\\.txt|\\.well-known|wm-widget-sandbox\\.html|mcp-grant\\.html|mcp-grant|desktop-sign-in\\.html|desktop-sign-in|.*\\.md$).*)';
+const SPA_HTML_CACHE_SOURCE = '/((?!api|mcp|a2a|ask|oauth|assets|plugin/assets|blog|docs|country-instability-index|countries|chokepoints|compare|crises|tools|research|reference|changelog|sources|use-cases|accuracy|monitor-the-situation|src|tmp|server|embed|embed\\.html|favico|map-styles|data|textures|pro|sw\\.js|workbox-[a-f0-9]+\\.js|manifest\\.webmanifest|offline\\.html|robots\\.txt|robots\\.www\\.txt|robots\\.variant\\.txt|robots\\.api\\.txt|sitemap\\.xml|sitemap-main\\.xml|schemamap\\.xml|schema-feed\\.jsonl|sandbox|llms\\.txt|llms-full\\.txt|llms\\*\\.txt|openapi\\.yaml|openapi\\.json|plugin\\.json|auth\\.md|pricing\\.md|support\\.md|ai-search\\.md|agents\\.md|developers\\.md|developers/llms\\.txt|mcp-server\\.md|openapi\\.md|sdks\\.md|world-monitor\\.md|api-versioning\\.md|agent\\.txt|\\.well-known|wm-widget-sandbox\\.html|mcp-grant\\.html|mcp-grant|mcp-upgrade\\.html|mcp-upgrade|desktop-sign-in\\.html|desktop-sign-in|.*\\.md$).*)';
 const GLOBAL_SECURITY_HEADER_SOURCE = '/((?!docs|embed|embed\\.html|wm-widget-sandbox\\.html).*)';
 const APP_ROOT_HOST_PATTERN = '^(?:(?:www|tech|finance|commodity|happy|energy)\\.)?worldmonitor\\.app$';
 const WEBMCP_PRODUCTION_HOST_PATTERN = '^(?:www|tech|finance|commodity|happy|energy)\\.worldmonitor\\.app$';
@@ -142,32 +143,40 @@ function probePlaywrightWebMcpEnvironment(overrides = {}) {
   for (const key of WEBMCP_PLAYWRIGHT_ENV_KEYS) delete env[key];
   Object.assign(env, overrides);
 
-  const probe = spawnSync(
-    process.execPath,
-    [
-      '--import',
-      'tsx',
-      '--input-type=module',
-      '-e',
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(
+      process.execPath,
       [
-        "const { default: config } = await import('./playwright.config.ts');",
-        "const chromium = config.projects?.find(({ name }) => name === 'chromium');",
-        'console.log(JSON.stringify({',
-        '  baseURL: config.use?.baseURL ?? null,',
-        '  hasWebServer: Boolean(config.webServer),',
-        '  launchArgs: chromium?.use?.launchOptions?.args ?? [],',
-        '  testMatch: config.testMatch ?? null,',
-        '}));',
-      ].join('\n'),
-    ],
-    {
-      cwd: resolve(__dirname, '..'),
-      encoding: 'utf8',
-      env,
-    },
-  );
-  assert.ifError(probe.error);
-  return probe;
+        '--import',
+        'tsx',
+        '--input-type=module',
+        '-e',
+        [
+          "const { default: config } = await import('./playwright.config.ts');",
+          "const chromium = config.projects?.find(({ name }) => name === 'chromium');",
+          'console.log(JSON.stringify({',
+          '  baseURL: config.use?.baseURL ?? null,',
+          '  hasWebServer: Boolean(config.webServer),',
+          '  launchArgs: chromium?.use?.launchOptions?.args ?? [],',
+          '  testMatch: config.testMatch ?? null,',
+          '}));',
+        ].join('\n'),
+      ],
+      {
+        cwd: resolve(__dirname, '..'),
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', (status) => {
+      resolvePromise({ status: status ?? 1, stdout, stderr });
+    });
+  });
 }
 
 const HTML_ENTRY_BROWSER_CACHE = 'public, max-age=0, must-revalidate';
@@ -751,6 +760,8 @@ describe('crawlable content corpus deployment contracts', () => {
     assert.ok(vercelIgnoreSource.includes("'docs/snapshots/'"));
     for (const path of [
       'docs/docs.json',
+      'scripts/shared/',
+      ':(exclude)scripts/shared/data-test-durations.json',
       'scripts/build-comparison-pages.mjs',
       'scripts/comparison-page-narratives.mjs',
       'scripts/comparison-shortlist.mjs',
@@ -879,6 +890,10 @@ describe('crawlable content corpus deployment contracts', () => {
       const expected = [];
       for (const { paths, status } of [
         { paths: ['scripts/shared/prediction-country-language.json', 'tests/prediction-country-index.test.mjs', 'tests/prediction-country-markets-pools.test.mts'], status: 1 },
+        { paths: ['scripts/shared/news-catalog.json'], status: 1 },
+        { paths: ['scripts/shared/story-identity.js'], status: 1 },
+        { paths: ['scripts/shared/orbital/pass-geometry.js'], status: 1 },
+        { paths: ['scripts/shared/data-test-durations.json'], status: 0 },
         { paths: ['scripts/seed-unrelated.mjs'], status: 0 },
         { paths: ['tests/unrelated.test.mjs'], status: 0 },
       ]) {
@@ -1106,7 +1121,7 @@ describe('crawlable content corpus deployment contracts', () => {
 
     // Sitemaps and robots.txt stay plain - a noindex sitemap is simply dropped,
     // and #8608 does not touch them.
-    for (const path of ['/robots.txt', '/robots.www.txt', '/sitemap.xml', '/sitemap-main.xml', '/schemamap.xml']) {
+    for (const path of ['/robots.txt', '/robots.www.txt', '/sitemap.xml', '/sitemap-main.xml', '/schemamap.xml', '/schema-feed.jsonl']) {
       assert.equal(effectiveHeader(path, 'X-Robots-Tag'), null, path);
     }
   });
@@ -1295,7 +1310,7 @@ describe('crawlable content corpus deployment contracts', () => {
     // re-fetched rarely and cheap to serve); the nested llms.txt twins are not
     // root files. /schemamap.xml is not in the sitemap index and no crawler is
     // pointed at it.
-    for (const route of ['/index.md', '/robots.txt', '/schemamap.xml', '/api/download.md', '/developers/llms.txt']) {
+    for (const route of ['/index.md', '/robots.txt', '/schemamap.xml', '/schema-feed.jsonl', '/api/download.md', '/developers/llms.txt']) {
       assert.equal(effectiveHeader(route, 'CDN-Cache-Control'), null, `${route} must not advertise the document TTL`);
     }
   });
@@ -1551,7 +1566,8 @@ describe('deploy/cache configuration guardrails', () => {
   }
 
   function assertPwaPrecache(manifest) {
-    const urls = Array.from(manifest, ({ url }) => url);
+    // Skew-protected builds precache shell assets as `assets/<file>?dpl=<id>`.
+    const urls = Array.from(manifest, ({ url }) => url.replace(/\?dpl=[A-Za-z0-9_-]+$/, ''));
     assert.ok(urls.length <= 32, `PWA precache has ${urls.length} entries; budget is 32`);
     let totalBytes = 0;
     const dist = dirname(swPath);
@@ -1604,7 +1620,7 @@ describe('deploy/cache configuration guardrails', () => {
       assert.ok(asset, `missing built chunk for negative test: ${prefix}`);
       const polluted = [...manifest, { url: `assets/${asset}`, revision: null }];
       assert.ok(polluted.length <= 32, 'negative test must stay within the entry budget');
-      const bytes = polluted.reduce((sum, { url }) => sum + statSync(resolve(dist, url)).size, 0);
+      const bytes = polluted.reduce((sum, { url }) => sum + statSync(resolve(dist, url.split('?', 1)[0])).size, 0);
       assert.ok(bytes <= 2 * 1024 * 1024, 'negative test must stay within the byte budget');
       assert.throws(() => assertPwaPrecache(polluted), /Optional chunk must stay out of precache/);
     }
@@ -1927,9 +1943,11 @@ describe('welcome landing page routing', () => {
       ['/blog/posts', '/blog/'],
       ['/blog/posts/osint-for-everyone-open-source-intelligence-democratized', '/blog/posts/:slug/'],
       ['/blog/glossary/country-instability-index', '/blog/glossary/:slug/'],
-      ['/blog/vs/example-tool', '/blog/:category/:slug/'],
-      ['/blog/alternatives/example-tool', '/blog/:category/:slug/'],
-      ['/blog/best/intelligence-apis-for-developers', '/blog/:category/:slug/'],
+      ['/blog/vs/example-tool', '/compare/worldmonitor-vs-:slug/'],
+      ['/blog/vs/example-tool/', '/compare/worldmonitor-vs-:slug/'],
+      ['/blog/alternatives/example-tool', '/compare/:slug-alternatives/'],
+      ['/blog/alternatives/example-tool/', '/compare/:slug-alternatives/'],
+      ['/blog/best/intelligence-apis-for-developers', '/blog/best/:slug/'],
       ['/pro/', '/pro'],
     ];
     for (const [path, destination] of cases) {
@@ -1943,7 +1961,7 @@ describe('welcome landing page routing', () => {
       '/blog/posts/osint-for-everyone-open-source-intelligence-democratized.md',
       '/blog/glossary/',
       '/blog/glossary/country-instability-index/',
-      '/blog/vs/example-tool/',
+      '/blog/best/intelligence-apis-for-developers/',
       '/blog/authors/elie-habib/',
       '/blog/rss.xml',
       '/blog/og/post.png',
@@ -1956,13 +1974,13 @@ describe('welcome landing page routing', () => {
   });
 
   it('redirects bare corpus roots to canonical generated pages', () => {
-    const changelog = vercelConfig.redirects.find((r) => r.source === '/changelog');
-    assert.ok(changelog, 'expected a redirect for /changelog');
+    const changelog = vercelConfig.redirects.find((r) => r.source === '/changelog' && !r.has);
+    assert.ok(changelog, 'expected a host-agnostic redirect for /changelog');
     assert.equal(changelog.destination, '/reference/changelog/');
     assert.equal(changelog.permanent, true);
 
-    const reference = vercelConfig.redirects.find((r) => r.source === '/reference');
-    assert.ok(reference, 'expected a redirect for /reference');
+    const reference = vercelConfig.redirects.find((r) => r.source === '/reference' && !r.has);
+    assert.ok(reference, 'expected a host-agnostic redirect for /reference');
     assert.equal(reference.destination, '/reference/changelog/');
     assert.equal(reference.permanent, false);
   });
@@ -2006,18 +2024,22 @@ describe('welcome landing page routing', () => {
     }
   });
 
-  it('sends /chatgpt to the ChatGPT plugin listing with a temporary redirect', () => {
-    const listing = 'https://chatgpt.com/plugins/plugin_asdk_app_6ae6004c179c81918401363068a661ba';
-    for (const host of ['www.worldmonitor.app', 'worldmonitor.app']) {
-      for (const path of ['/chatgpt', '/chatgpt/']) {
-        const redirect = firstRedirectFor({ host, path });
-        assert.ok(redirect, `expected a redirect for ${host}${path}`);
-        assert.equal(redirect.destination, listing);
-        // Temporary: OpenAI assigns the listing ID, so a cached 308 would outlive a re-listing.
-        assert.equal(redirect.permanent, false);
+  for (const [shortcut, listing] of [
+    ['/chatgpt', 'https://chatgpt.com/plugins/plugin_asdk_app_6ae6004c179c81918401363068a661ba'],
+    ['/claude', 'https://claude.ai/customize/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory?via=directory'],
+  ]) {
+    it(`sends ${shortcut} to the plugin listing with a temporary redirect`, () => {
+      for (const host of ['www.worldmonitor.app', 'worldmonitor.app']) {
+        for (const path of [shortcut, `${shortcut}/`]) {
+          const redirect = firstRedirectFor({ host, path });
+          assert.ok(redirect, `expected a redirect for ${host}${path}`);
+          assert.equal(redirect.destination, listing);
+          // A cached 308 would outlive a change to the directory listing ID.
+          assert.equal(redirect.permanent, false);
+        }
       }
-    }
-  });
+    });
+  }
 
   it('redirects bare /docs to the docs home permanently, with or without a trailing slash', () => {
     for (const source of ['/docs', '/docs/']) {
@@ -2433,9 +2455,9 @@ describe('docker runtime dependency guardrails', () => {
   it('installs runtime node_modules from a minimal dependency stage', () => {
     assert.match(dockerfileSource, /^FROM\s+node:\d+-alpine@sha256:[a-f0-9]{64}\s+AS\s+runtime-deps$/m);
     assert.match(dockerfileSource, /npm ci --omit=dev --omit=optional --ignore-scripts/);
-    assert.match(dockerfileSource, /COPY --from=runtime-deps \/app\/node_modules \.\/node_modules/);
+    assert.match(dockerfileSource, /COPY --from=runtime-deps (?:--\S+ )*\/app\/node_modules \.\/node_modules/);
     assert.doesNotMatch(dockerfileSource, /npm prune --omit=dev/);
-    assert.doesNotMatch(dockerfileSource, /COPY --from=builder \/app\/node_modules \.\/node_modules/);
+    assert.doesNotMatch(dockerfileSource, /COPY (?:--\S+ )*--from=builder (?:--\S+ )*\/app\/node_modules \.\/node_modules/);
   });
 
   it('keeps raw JS handler packages without copying the full app dependency graph', () => {
@@ -2624,7 +2646,7 @@ describe('security header guardrails', () => {
     );
   });
 
-  it('keeps local suites local unless the complete production-smoke environment is present', () => {
+  it('keeps local suites local unless the complete production-smoke environment is present', async () => {
     const deployedSha = 'a'.repeat(40);
     const matrix = [
       {
@@ -2677,8 +2699,11 @@ describe('security header guardrails', () => {
       },
     ];
 
-    for (const entry of matrix) {
-      const probe = probePlaywrightWebMcpEnvironment(entry.env);
+    const results = await Promise.all(matrix.map(async (entry) => ({
+      entry,
+      probe: await probePlaywrightWebMcpEnvironment(entry.env),
+    })));
+    for (const { entry, probe } of results) {
       assert.equal(
         probe.status,
         0,
@@ -2696,7 +2721,7 @@ describe('security header guardrails', () => {
     }
   });
 
-  it('rejects every incomplete or inconsistent WebMCP evidence environment', () => {
+  it('rejects every incomplete or inconsistent WebMCP evidence environment', async () => {
     const deployedSha = 'b'.repeat(40);
     const matrix = [
       {
@@ -2790,8 +2815,11 @@ describe('security header guardrails', () => {
       },
     ];
 
-    for (const entry of matrix) {
-      const probe = probePlaywrightWebMcpEnvironment(entry.env);
+    const results = await Promise.all(matrix.map(async (entry) => ({
+      entry,
+      probe: await probePlaywrightWebMcpEnvironment(entry.env),
+    })));
+    for (const { entry, probe } of results) {
       assert.notEqual(probe.status, 0, `${entry.name} must fail closed`);
       assert.match(`${probe.stdout}\n${probe.stderr}`, entry.error, entry.name);
     }
@@ -4256,7 +4284,7 @@ describe('agent readiness: MCP/OAuth origin alignment', () => {
       assert.equal(json.resource, `https://${host}`, `resource matches ${host}`);
       assert.deepEqual(json.authorization_servers, [`https://${host}`], `auth_servers match ${host}`);
       assert.deepEqual(json.bearer_methods_supported, ['header']);
-      assert.deepEqual(json.scopes_supported, ['mcp']);
+      assert.deepEqual(json.scopes_supported, ['mcp', 'mcp:write']);
     }
   });
 
@@ -4346,10 +4374,12 @@ describe('agent readiness: MCP/OAuth origin alignment', () => {
       assert.equal(json.registration_endpoint, `https://${host}/oauth/register`);
       assert.deepEqual(json.code_challenge_methods_supported, ['S256']);
       assert.deepEqual(json.token_endpoint_auth_methods_supported, ['none']);
-      assert.deepEqual(json.scopes_supported, ['mcp']);
+      assert.deepEqual(json.scopes_supported, ['mcp', 'mcp:write', 'ema_issuer:manage']);
+      // Enterprise Managed Auth: Claude exchanges an identity assertion here.
+      assert.ok(json.grant_types_supported.includes('urn:ietf:params:oauth:grant-type:jwt-bearer'));
 
       // WorkOS auth.md agent_auth discovery block (only `anonymous` is honest —
-      // WM has no ID-JAG identity endpoint, so identity_assertion is not advertised).
+      // WM has no auth.md identity endpoint, so identity_assertion is not advertised).
       assert.ok(json.agent_auth, `agent_auth block present for ${host}`);
       // ora.ai compares skill with the /auth.md published on the scanned domain,
       // so every host names the apex copy. The apex serves it because /auth.md
@@ -5671,8 +5701,8 @@ describe('docs host scoping — Mintlify proxy is www-only (#5345)', () => {
 });
 
 describe('OAuth callback and widget sandbox headers', () => {
-  it('Slack and Discord callbacks cannot be framed and allow no base, form or object targets', () => {
-    for (const source of ['/api/slack/oauth/callback', '/api/discord/oauth/callback']) {
+  it('Slack, Discord and Notion callbacks cannot be framed and allow no base, form or object targets', () => {
+    for (const source of ['/api/slack/oauth/callback', '/api/discord/oauth/callback', '/api/notion/oauth/callback']) {
       const csp = getHeaderValueForSource(source, 'Content-Security-Policy') ?? '';
       for (const directive of ["frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'", "object-src 'none'"]) {
         assert.ok(csp.includes(directive), `${source} CSP must include ${directive}`);
@@ -5713,7 +5743,7 @@ describe('markdown canonical Link headers (#4999)', () => {
     });
   }
 
-  const CORPUS_PAGES = ['/llms.txt', '/llms-full.txt', '/agent.txt', '/openapi.yaml', '/openapi.json', '/plugin.json', '/schemamap.xml'];
+  const CORPUS_PAGES = ['/llms.txt', '/llms-full.txt', '/agent.txt', '/openapi.yaml', '/openapi.json', '/plugin.json', '/schemamap.xml', '/schema-feed.jsonl'];
 
   for (const page of CORPUS_PAGES) {
     it(`${page} declares a www canonical Link header`, () => {
@@ -5811,17 +5841,18 @@ describe('agent readiness: named developer-resource pages (#4953)', () => {
   });
 });
 
-// NLWeb schemamap (orank "NLWeb Schema Feeds"): keep the file published and
-// discoverable without advertising it through robots.txt. Lighthouse rejects
-// the emerging `Schemamap:` directive as unknown, dropping SEO 100 -> 92 on
-// every route; #4835 tracks the upstream safelist unblock. Every <loc> must
-// still resolve to a tracked file or a live route — a schemamap pointing at a
-// 404 is worse than none (same dead-pointer class as the deleted Wikidata QID
-// incident).
+// Schema Feeds v0.1 (/schemamap.xml + /schema-feed.jsonl): keep the Schema Map
+// published in the SCHEMA_SPEC.md <urlset> format without advertising it
+// through robots.txt. Lighthouse rejects the emerging `Schemamap:` directive as
+// unknown, dropping SEO 100 -> 92 on every route; #4835 tracks the upstream
+// safelist unblock. Every <loc> must still resolve to a tracked file or a live
+// route — a schemamap pointing at a 404 is worse than none (same dead-pointer
+// class as the deleted Wikidata QID incident).
 describe('NLWeb schemamap (/schemamap.xml)', () => {
   const schemamapSource = readFileSync(resolve(__dirname, '../public/schemamap.xml'), 'utf-8');
+  const schemaFeedSource = readFileSync(resolve(__dirname, '../public/schema-feed.jsonl'), 'utf-8');
 
-  it('keeps the file published without an unsupported robots.txt directive', () => {
+  it('keeps the file published in Schema Feeds <urlset> format without an unsupported robots.txt directive', () => {
     assert.doesNotMatch(
       robotsSource,
       /^Schemamap:/mi,
@@ -5829,43 +5860,73 @@ describe('NLWeb schemamap (/schemamap.xml)', () => {
     );
     assert.match(schemamapSource, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
     assert.ok(
-      schemamapSource.includes('<schemamap xmlns="http://www.nlweb.ai/schemas/schemamap/0.1">'),
-      'schemamap must declare the NLWeb schemamap namespace'
+      schemamapSource.includes('xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"'),
+      'schemamap must declare the sitemaps namespace'
     );
+    assert.ok(
+      schemamapSource.includes('xmlns:sf="http://schema.org/schemas/schemafeed/0.1"'),
+      'schemamap must declare the Schema Feeds sf namespace'
+    );
+    assert.match(schemamapSource, /<urlset\b[\s\S]*<\/urlset>/);
   });
 
-  it('every advertised <loc> resolves to a tracked file or a live route', () => {
+  it('every advertised <loc> resolves to a tracked file or a live route with a valid sf:contentType', () => {
     const locs = [...schemamapSource.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-    assert.ok(locs.length >= 3, 'schemamap must index at least the homepage, blog, and RSS feed');
+    assert.ok(locs.length >= 2, 'schemamap must index at least the schema.org JSONL feed and RSS feed');
     const resolvable = {
-      'https://www.worldmonitor.app/': () =>
-        vercelConfig.rewrites.some((r) => r.source === '/' && r.destination === '/pro/welcome.html'),
-      'https://www.worldmonitor.app/blog/': () =>
-        existsSync(resolve(__dirname, '../blog-site/src/pages/index.astro')),
+      'https://www.worldmonitor.app/schema-feed.jsonl': () =>
+        existsSync(resolve(__dirname, '../public/schema-feed.jsonl')),
       'https://www.worldmonitor.app/blog/rss.xml': () =>
         existsSync(resolve(__dirname, '../blog-site/src/pages/rss.xml.ts')),
-      'https://www.worldmonitor.app/blog/glossary/': () =>
-        existsSync(resolve(__dirname, '../blog-site/src/pages/glossary/index.astro')),
     };
     for (const loc of locs) {
       const probe = resolvable[loc];
       assert.ok(probe, `schemamap <loc> ${loc} has no resolvability probe — add one when adding entries`);
       assert.ok(probe(), `schemamap <loc> ${loc} does not resolve to a tracked file or live route`);
     }
-    // Each entry must pair the loc with a schema.org type. Line-anchored so
-    // the explanatory XML comment (which names the tags) doesn't count.
     const entries = schemamapSource.match(/^ {2}<url>$/gm) || [];
-    const schemas = schemamapSource.match(/<schema>https:\/\/schema\.org\/[A-Za-z]+<\/schema>/g) || [];
+    const contentTypes = [...schemamapSource.matchAll(/<sf:contentType>([^<]+)<\/sf:contentType>/g)].map((m) => m[1]);
     assert.equal(entries.length, locs.length);
-    assert.equal(schemas.length, locs.length, 'every schemamap entry needs a schema.org type');
+    assert.equal(contentTypes.length, locs.length, 'every schemamap entry needs an <sf:contentType>');
+    for (const ct of contentTypes) {
+      assert.ok(
+        ct === 'structuredData/schema.org' || ct === 'structuredData/rss',
+        `unsupported sf:contentType: ${ct}`
+      );
+    }
   });
 
-  it('the schemamap.xml headers rule serves XML with CORS', () => {
-    const rule = vercelConfig.headers.find((h) => h.source === '/schemamap.xml');
-    assert.ok(rule, 'vercel.json must carry a /schemamap.xml headers rule');
-    const keys = Object.fromEntries(rule.headers.map((h) => [h.key, h.value]));
-    assert.match(keys['Content-Type'], /application\/xml/);
-    assert.equal(keys['Access-Control-Allow-Origin'], '*');
+  it('publishes valid schema.org JSON-LD lines in /schema-feed.jsonl', () => {
+    const lines = schemaFeedSource.trim().split('\n');
+    assert.ok(lines.length >= 3, 'schema-feed.jsonl must publish core entity records');
+    const types = new Set();
+    for (const [idx, line] of lines.entries()) {
+      const obj = JSON.parse(line);
+      assert.equal(obj['@context'], 'https://schema.org', `line ${idx + 1} must set @context to https://schema.org`);
+      assert.equal(typeof obj['@type'], 'string', `line ${idx + 1} must declare @type`);
+      assert.ok(obj['@id'] || obj.url, `line ${idx + 1} must declare @id or url`);
+      if (typeof obj.url === 'string') {
+        assert.equal(new URL(obj.url).origin, 'https://www.worldmonitor.app', `line ${idx + 1} url must use canonical www host`);
+      }
+      types.add(obj['@type']);
+    }
+    assert.ok(types.has('Organization'), 'schema-feed.jsonl must include Organization');
+    assert.ok(types.has('WebSite'), 'schema-feed.jsonl must include WebSite');
+    assert.ok(types.has('SoftwareApplication'), 'schema-feed.jsonl must include SoftwareApplication');
+  });
+
+  it('the schemamap.xml and schema-feed.jsonl headers rules serve XML/NDJSON with CORS', () => {
+    const xmlRule = vercelConfig.headers.find((h) => h.source === '/schemamap.xml');
+    assert.ok(xmlRule, 'vercel.json must carry a /schemamap.xml headers rule');
+    const xmlKeys = Object.fromEntries(xmlRule.headers.map((h) => [h.key, h.value]));
+    assert.match(xmlKeys['Content-Type'], /application\/xml/);
+    assert.equal(xmlKeys['Access-Control-Allow-Origin'], '*');
+
+    const jsonlRule = vercelConfig.headers.find((h) => h.source === '/schema-feed.jsonl');
+    assert.ok(jsonlRule, 'vercel.json must carry a /schema-feed.jsonl headers rule');
+    const jsonlKeys = Object.fromEntries(jsonlRule.headers.map((h) => [h.key, h.value]));
+    assert.match(jsonlKeys['Content-Type'], /application\/x-ndjson/);
+    assert.equal(jsonlKeys['Access-Control-Allow-Origin'], '*');
   });
 });
 
@@ -5973,6 +6034,9 @@ describe('variant-host canonicalization (#6833–#6836)', () => {
     'use-cases',
     'reference',
     'sources',
+    'accuracy',
+    'monitor-the-situation',
+    'changelog',
   ];
 
   it('keeps the docs host regex as the single shared-content host list', () => {
@@ -5985,10 +6049,11 @@ describe('variant-host canonicalization (#6833–#6836)', () => {
   });
 
   for (const prefix of SHARED_WWW_PREFIXES) {
+    const canonicalPrefix = prefix === 'changelog' ? 'reference/changelog' : prefix;
     it(`308s variant/api /${prefix}/* to www (#6833)`, () => {
       const redirect = hostRedirect(`/${prefix}/:match(.*)`, 'tech');
       assert.ok(redirect, `expected a host-conditioned 308 for /${prefix}/:match(.*)`);
-      assert.equal(redirect.destination, `https://www.worldmonitor.app/${prefix}/:match`);
+      assert.equal(redirect.destination, `https://www.worldmonitor.app/${canonicalPrefix}/:match`);
       assert.equal(redirect.permanent, true);
       const hostValue = (redirect.has ?? []).find((h) => h.type === 'host')?.value;
       assert.equal(
@@ -6007,6 +6072,7 @@ describe('variant-host canonicalization (#6833–#6836)', () => {
   // crawlable URLs across five subdomains, held together only by the canonical
   // tag the pages happen to carry. Assert the canonical form explicitly.
   for (const prefix of SHARED_WWW_PREFIXES) {
+    const canonicalPrefix = prefix === 'changelog' ? 'reference/changelog' : prefix;
     it(`308s the trailing-slash form of /${prefix}/ off variant hosts (#7530)`, () => {
       // Bare `/reference/` is claimed earlier by the host-agnostic hop to
       // /reference/changelog/, which the shared-content 308 then hands to www.
@@ -6018,9 +6084,20 @@ describe('variant-host canonicalization (#6833–#6836)', () => {
         assert.ok(redirect, `${path} must 308 off tech.worldmonitor.app, not serve a duplicate 200`);
         assert.equal(
           redirect.destination,
-          `https://www.worldmonitor.app/${prefix}/:match`,
+          `https://www.worldmonitor.app/${canonicalPrefix}/:match`,
           `${path} must land on the www canonical`,
         );
+      }
+
+      if (prefix !== 'reference') {
+        const bareRedirect = firstRedirectFor({ host: 'tech.worldmonitor.app', path: `/${prefix}` });
+        assert.ok(bareRedirect, `/${prefix} must 308 directly off tech.worldmonitor.app`);
+        assert.equal(
+          bareRedirect.destination,
+          `https://www.worldmonitor.app/${canonicalPrefix}/`,
+          `/${prefix} must reach the www canonical in a single 308 hop`,
+        );
+        assert.equal(bareRedirect.permanent, true);
       }
 
       // The BARE form is the gap this guard missed on its first pass. Because
@@ -6054,6 +6131,34 @@ describe('variant-host canonicalization (#6833–#6836)', () => {
       assert.ok(landed, `/${prefix} must reach www.worldmonitor.app within 4 hops`);
     });
   }
+
+  it('308s variant/api /agent and /trust exactly without shadowing subpaths', () => {
+    for (const [slug, untouchedSubpaths] of [
+      ['agent', ['/agent/auth', '/agent/agent.js']],
+      ['trust', ['/trust/trust.css', '/trust/trust.js']],
+    ]) {
+      for (const source of [`/${slug}`, `/${slug}/`]) {
+        const redirect = hostRedirect(source, 'tech');
+        assert.ok(redirect, `expected a host-conditioned 308 for ${source}`);
+        assert.equal(redirect.destination, `https://www.worldmonitor.app/${slug}/`);
+        assert.equal(redirect.permanent, true);
+        assert.equal((redirect.has ?? []).find((h) => h.type === 'host')?.value, sharedHostValue);
+        for (const host of ['tech.worldmonitor.app', 'api.worldmonitor.app']) {
+          const hit = firstRedirectFor({ host, path: source });
+          assert.equal(hit?.destination, `https://www.worldmonitor.app/${slug}/`, `${host}${source} must 308 to www`);
+        }
+      }
+      for (const subpath of untouchedSubpaths) {
+        for (const host of ['tech.worldmonitor.app', 'api.worldmonitor.app']) {
+          assert.equal(
+            firstRedirectFor({ host, path: subpath }),
+            null,
+            `${host}${subpath} must not be shadowed by /${slug} variant redirects`,
+          );
+        }
+      }
+    }
+  });
 
   it('308s variant/api /pro exactly, never /pro/assets (#6833)', () => {
     const redirect = hostRedirect('/pro', 'tech');
@@ -6355,6 +6460,64 @@ describe('Google Connected Apps verification route', () => {
   it('would catch a wildcard rule that does not name the file', () => {
     for (const source of ['/.well-known/(.*)', '/.well-known/:path*', '/:path*']) {
       assert.equal(sourceToRegExp(source).test(path), true, `${source} must be modelled as matching ${path}`);
+    }
+  });
+});
+
+// Muse (Meta) verifies control of the MCP host by fetching
+// https://worldmonitor.app/.well-known/muse-challenge/<token> over HTTPS. It
+// needs HTTP 200 with no redirect or sign-in, and a plain-text body holding
+// only `muse-challenge=<token>`. The connector portal issues the token.
+describe('Muse connector verification route', () => {
+  const dir = resolve(__dirname, '../public/.well-known/muse-challenge');
+  const tokens = readdirSync(dir).filter((name) => !name.startsWith('.'));
+
+  it('holds one plain-text file per token, containing only that token', () => {
+    assert.ok(tokens.length > 0, 'at least one challenge file is published');
+    for (const token of tokens) {
+      assert.match(token, /^[0-9a-f]{64}$/, `${token} is a portal-issued token`);
+      assert.equal(readFileSync(join(dir, token), 'utf-8').trim(), `muse-challenge=${token}`);
+    }
+  });
+
+  it('is served directly as plain text on the MCP host', () => {
+    for (const token of tokens) {
+      const path = `/.well-known/muse-challenge/${token}`;
+      for (const host of ['worldmonitor.app', 'www.worldmonitor.app']) {
+        assert.equal(firstRedirectFor({ host, path }), null, `${host}${path} must not redirect`);
+        assert.equal(firstRewriteFor({ host, path }), null, `${host}${path} must serve the static file`);
+      }
+      assert.equal(effectiveHeader(path, 'content-type'), 'text/plain; charset=utf-8');
+    }
+  });
+});
+
+// @vercel/node compiles each TypeScript function with the nearest tsconfig.json.
+// api/tsconfig.json keeps that build off the root browser config (which
+// type-checks all of src/ per function) without changing emitted code.
+describe('Vercel function TypeScript config', () => {
+  const rawCompilerOptions = (path) => {
+    const { config, error } = ts.readConfigFile(path, ts.sys.readFile);
+    assert.equal(error, undefined, `${path} must parse`);
+    return config;
+  };
+
+  it('compiles functions without type checking or the browser program', () => {
+    const config = rawCompilerOptions('api/tsconfig.json');
+    assert.equal(config.extends, '../tsconfig.json');
+    assert.equal(config.compilerOptions.noCheck, true);
+    assert.deepEqual(config.files, []);
+    assert.deepEqual(config.include, []);
+  });
+
+  it('pins the emit options the builder would otherwise default', () => {
+    // The builder reads these before resolving `extends`; a missing one becomes
+    // ES2021 or NodeNext and changes the deployed function code.
+    const api = rawCompilerOptions('api/tsconfig.json').compilerOptions;
+    const root = rawCompilerOptions('tsconfig.json').compilerOptions;
+    for (const option of ['target', 'module', 'esModuleInterop']) {
+      assert.notEqual(api[option], undefined, `api/tsconfig.json must set ${option}`);
+      assert.equal(api[option], root[option], `api/tsconfig.json ${option} must match tsconfig.json`);
     }
   });
 });

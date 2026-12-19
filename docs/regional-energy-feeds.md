@@ -36,6 +36,8 @@ is added.
 | EMS | RS | Hourly system load: today's provisional operational values and the newest consolidated day (MW) | 1 hour |
 | NOS BiH | BA | Hourly actual production and consumption for yesterday and today (MW) | 1 hour |
 | MEPSO | MK | Daily metered output by source (hydro, thermal, gas, wind, solar), energy delivered to consumers and net cross-border flow (MWh) | 6 hours |
+| Osinergmin | PE | Retail-distributor (minorista) midpoint price medians for Diesel B5 S-50, Diesel B5 and industrial fuel oils No. 6 and No. 500 (PEN/gal) | 12 hours |
+| ANRE | JP | Weekly service-station cash averages, including tax, for high-octane, regular and diesel (JPY/l) and kerosene store and delivery prices (JPY per 18 l), by prefecture, bureau and nationally | 1 day |
 
 These are bounded source slices, not a mirror of every provider dataset. PGCB's
 demand and load-shedding cells are commented out in the source and are omitted.
@@ -52,6 +54,30 @@ sources from that issue are not collected: Kenya's EPRA pump-price page timed
 out on every connection on 2026-11-02, directly and through the US relay
 (Cloudflare 522 from the origin), and Honduras's SEN publishes its weekly price
 cards only as images. Kenya still timed out on 2026-11-26.
+
+Peru's Osinergmin SCOP daily retail-distributor register (#11559) publishes each
+registered distributor's minimum and maximum prices in soles per gallon
+(`PEN/gal`), not station pump prices. The file is semicolon-separated with space-padded cells (~27
+MB for ~1,300 rows) and includes a few service-station rows; the parser keeps
+only `DISTRIBUIDORES MINORISTAS DE COMBUSTIBLE LIQUIDOS` rows, retains each
+distributor's newest registration per product, and publishes the midpoint median
+over registrations within 30 days of the newest registration in Peru time
+(UTC-5). Fewer than 10 Diesel B5 S-50 distributors, a changed unit, missing
+columns, or more than 5% unreadable rows fail the run. The fuel-price panel
+shows the Diesel B5 S-50 distributor median converted to PEN/l under "Peru
+(distributor)" for 14 days after its date (gasoline is omitted).
+
+Japan's weekly service-station survey (#12569) is published by the Agency for
+Natural Resources and Energy (ANRE) under the Public Data License 1.0, which
+requires attribution. The results page names the newest detail workbook by its
+publication day (`YYMMDD.xlsx`). The history file and the monthly kerosene,
+industrial diesel, fuel-oil and wholesale workbooks on the same page are not
+read. Prices are cash averages at service stations, including consumption tax.
+The Monday survey is published on Wednesday at 14:00 JST, with a Thursday
+exception listed on the page, so the seeder checks once a day and keeps a
+survey for 21 days. The fuel-price panel shows the national regular and diesel
+averages converted from JPY/l to US$/L. High-octane, kerosene and the prefecture and bureau rows stay
+on the country energy profile in the survey's own units. Kerosene is priced per 18 litres.
 
 The issue's three Western Balkan grid feeds follow the fuel-price batch. All
 three operators publish local clock hours (Central European Time, UTC+1 in
@@ -206,7 +232,10 @@ exemption from 1 October 2026 (Decreto 22-2026); the prices include both.
 Uploads can be about two weeks apart, so the content budget is 21 days.
 
 EVN reports rooftop solar as both a sales estimate and
-a terminal estimate; each is kept with its basis in the area.
+a terminal estimate; each is kept with its basis in the area. EVN usually
+skips its Saturday post and publishes the Friday and Saturday bulletins
+together on Sunday, so Thursday's bulletin stays newest until then and the
+content budget runs to Monday 00:00 UTC (96 hours).
 KOREM's peak is the portal's latest daily consumption maximum. ICCC and FCCC
 state all rights reserved, and FCCC's robots file signals `use=reference`; the
 registry records that text.
@@ -267,6 +296,18 @@ The `seed-bundle-regional-energy` service owns every regional writer. It runs ev
 fifteen minutes, and each feed keeps its own interval gate. The daily
 `seed-bundle-energy-sources` service is unchanged, so a failing regional host
 retries only on this service's ticks.
+
+The bundle counts one failure per failed child, including timeouts. Retries
+inside that child count once. After failures 1–3 the next tick can retry.
+After failures 4–8 the bundle waits one hour, then three hours after each
+later failure. A completed publication, a new build or a new source version
+resets the count. A skipped tick logs `status=BACKOFF` with the count and
+next eligible time. It does not update the failure record or freshness clocks.
+
+Hourly feeds and feeds without a completed snapshot retry on every due tick.
+The bundle resumes those frequent checks at least one tick before the earliest
+fetch, content or series deadline. Expired data stays subject to normal health
+checks. Budget pressure can still defer an eligible feed.
 
 Every tick has a 570-second budget. Each regional child has a 120-second
 lifecycle deadline, including an 80-second fetch deadline and forty-second

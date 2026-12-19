@@ -6,6 +6,8 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { DIGEST_EMAIL_MAX_HTML_BYTES } from '../scripts/lib/digest-email-html.mjs';
 import { selectDigestChannelContent } from '../scripts/lib/digest-channel-content.mjs';
+import { fetchDigestRules } from '../scripts/lib/digest-rules-fetch.mjs';
+import { claimDigestDelivery } from '../scripts/lib/digest-redis-batch.mjs';
 
 const require = createRequire(import.meta.url);
 const savedEnv = { ...process.env };
@@ -96,11 +98,12 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
         sends.push(JSON.parse(String(init?.body)));
         return Response.json({ ok: true });
       },
-      parseDigestOnlyUser: () => ({ kind: 'unset' }),
+      fetchDigestRules, parseDigestOnlyUser: () => ({ kind: 'unset' }),
+      claimDigestDelivery, redisPipeline: async () => [{ result: 1 }],
       fetchBriefOnlyUserIds: async () => [], buildBriefOnlyRules: () => [],
       composeBriefsForRun: async () => ({ briefByUser: new Map(), composeSuccess: 0, composeFailed: 0 }),
       readCooldownConfig: () => ({ invalidRaw: null, mode: 'off' }),
-      getLastSentAt: async () => 0, isDue: () => true, isUserPro: async () => true,
+      getLastSentAt: async () => 0, isDue: () => true, getDigestDeliveryAccess: async () => ({ eligible: true, isPro: true, trialDay: null }),
       digestWindowStartMs: () => 0, buildDigest: async () => [{ title: 'Synthetic alert' }],
       selectDigestChannelContent,
       buildDigestDeliveryPlan: ({ rawStories }: any) => ({ formatterStories: rawStories, canonicalFormatterStories: rawStories, cooldownIterableStories: [], sourceCountByClusterId: new Map() }),

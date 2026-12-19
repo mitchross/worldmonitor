@@ -104,9 +104,12 @@ const ERB_ROWS = { 'Uniform Pump Price': 'fuel.retail_price', 'WHOLESALE PRICE T
 export function parseErbBuildUp(items, period) {
   if (!Array.isArray(items) || !items.length) throw new Error('Empty ERB PDF');
   validDay(period);
-  const heading = items.find(i => new RegExp(`^(${EN_MONTH_RE}) (20\\d{2}) PUMP PRICE BUILD UP$`, 'i').test(i.text.trim()));
-  const h = heading?.text.trim().match(/^([A-Za-z]+) (20\d{2})/);
-  if (!h || ymd(h[2], monthIndex(h[1]), 1) !== period) throw new Error('ERB build-up month does not match its release');
+  // November 2026 dated the build-up heading; December 2026 printed it bare and
+  // dated only "<MONTH> <YEAR> PRICE ADJUSTMENT". Every dated heading must name
+  // the release month, and at least one must exist.
+  const dated = new RegExp(`^(${EN_MONTH_RE}) (20\\d{2}) (?:PUMP PRICE BUILD UP|PRICE ADJUSTMENT)$`, 'i');
+  const months = items.map(i => i.text.trim().match(dated)).filter(Boolean).map(m => ymd(m[2], monthIndex(m[1]), 1));
+  if (!months.length || months.some(m => m !== period)) throw new Error('ERB build-up month does not match its release');
   const headers = ERB_PRODUCTS.map(p => items.find(i => i.text.trim().toUpperCase() === p.toUpperCase()));
   if (headers.some(x => !x) || headers.some((x, i) => i && centre(x) <= centre(headers[i - 1]))) throw new Error('Changed ERB build-up columns');
   if (items.filter(i => /^ZMW\/\s*M$/.test(i.text.trim())).length !== 3) throw new Error('Changed ERB build-up unit');
@@ -127,28 +130,36 @@ export function parseErbBuildUp(items, period) {
   return [...points.values()];
 }
 
-// ---- Ghana NPA: ex-pump price listing and price indicators (XLSX via WP media) ----
+// ---- Ghana NPA: ex-pump price listing (XLSX via the industry-data documents portal) ----
 
 const NPA_HOST = 'npa.gov.gh';
-export const npaMediaUrl = title => `https://${NPA_HOST}/wp-json/wp/v2/media?search=${encodeURIComponent(title)}&per_page=10&orderby=date&order=desc&_fields=id,date,date_gmt,title,source_url,mime_type`;
-const NPA_TITLES = {
-  expump: new RegExp(`^Ex-Pump Prices of OMCs and LPGMCs as of (\\d{1,2})(?:st|nd|rd|th)? (${EN_MONTH_RE}),? (20\\d{2})`, 'i'),
-  indicators: new RegExp(`^Petroleum Price Indicators \\(As of (\\d{1,2})(?:st|nd|rd|th)? (${EN_MONTH_RE}),? (20\\d{2})\\)`, 'i'),
-};
+// The portal's default order is newest upload first, so the first page holds
+// any new listing; the computation templates in the same category carry a
+// different title.
+export const NPA_DOCUMENTS_URL = `https://${NPA_HOST}/api/industry-data/documents?category=Ex-Pump+Prices&search=Ex+Pump+Prices+of+OMCs&fileType=xlsx&pageSize=20`;
+const NPA_LISTING_TITLE = new RegExp(`^Ex[- ]Pump Prices of OMCs and LPGMCs as of (\\d{1,2})(?:st|nd|rd|th)? (${EN_MONTH_RE}),? (20\\d{2})`, 'i');
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-// Re-uploads carry "(1)" or "Copy" suffixes; the newest "as of" day wins, then the newest upload.
-export function discoverNpaWorkbook(media, kind) {
-  if (!Array.isArray(media)) throw new Error('Invalid NPA media index');
-  const pattern = NPA_TITLES[kind];
-  if (!pattern) throw new Error('Unknown NPA workbook');
-  const files = media.flatMap(item => {
-    const m = decodeTitle(item?.title?.rendered ?? '').match(pattern);
-    if (!m || item.mime_type !== XLSX_MIME || typeof item.source_url !== 'string' || typeof item.date_gmt !== 'string') return [];
-    return [{ day: ymd(m[3], monthIndex(m[2]), m[1]), url: publicUrl(item.source_url, [NPA_HOST]), uploadedAt: item.date_gmt }];
+// Re-uploads carry "revised" or "1" suffixes; the newest "as of" day wins, then the newest upload.
+export function discoverNpaWorkbook(index) {
+  if (!Array.isArray(index?.documents)) throw new Error('Invalid NPA documents index');
+  const files = index.documents.flatMap(doc => {
+    const m = typeof doc?.title === 'string' ? npaLabel(doc.title).match(NPA_LISTING_TITLE) : null;
+    if (!m || doc.mimeType !== XLSX_MIME || typeof doc.fileUrl !== 'string' || typeof doc.publishedAt !== 'string') return [];
+    return [{ day: ymd(m[3], monthIndex(m[2]), m[1]), url: publicUrl(new URL(doc.fileUrl, `https://${NPA_HOST}/`).href, [NPA_HOST]), uploadedAt: doc.publishedAt }];
   }).sort((a, b) => b.day.localeCompare(a.day) || b.uploadedAt.localeCompare(a.uploadedAt));
-  if (!files.length) throw new Error(`Missing NPA ${kind} workbook`);
+  if (!files.length) throw new Error('Missing NPA ex-pump workbook');
   return files[0];
+}
+
+export function assertNpaListingCurrent(day, previous) {
+  const saved = (previous?.observations ?? [])
+    .filter(point => typeof point?.metric === 'string' && point.metric.startsWith('fuel.retail_price'))
+    .map(point => point.period)
+    .filter(period => /^\d{4}-\d{2}-\d{2}$/.test(period ?? ''))
+    .sort()
+    .at(-1);
+  if (saved && day < saved) throw new Error(`NPA listing regresses: ${day} is older than saved ${saved}`);
 }
 
 const npaLabel = v => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : v);
@@ -194,37 +205,6 @@ export function parseNpaExPumpRows(sheetRows) {
   return [...points.values()];
 }
 const titleCase = s => s.split(' ').map(w => (/^[A-Z]{2,}\d*$/.test(w) && !/^RON\d*$|^LPG$|^MGO$/.test(w) ? w[0] + w.slice(1).toLowerCase() : w)).join(' ');
-
-const NPA_INDICATORS = {
-  'Crude Oil (USD/BBL)': ['Crude Oil', 'USD/bbl'],
-  'Petrol (USD/MT)': ['Petrol', 'USD/MT'],
-  'Diesel (USD/MT)': ['Diesel', 'USD/MT'],
-  'LPG (USD/MT)': ['LPG', 'USD/MT'],
-  'Jet/Kerosene (USD/MT)': ['Jet/Kerosene', 'USD/MT'],
-  'Fuel Oil (USD/MT)': ['Fuel Oil', 'USD/MT'],
-};
-
-// The "Media Publication" sheet: average FOB prices behind the price build-up
-// (PBU) in effect, dated from the window's effective day. The estimated next
-// window and the exchange-rate row are not read.
-export function parseNpaIndicatorRows(sheetRows) {
-  const header = sheetRows.find(row => row.some(v => typeof v === 'string' && /^Average FOB Prices for the PBU Effective /i.test(npaLabel(v))));
-  if (!header) throw new Error('Changed NPA indicator header');
-  const column = header.findIndex(v => typeof v === 'string' && /^Average FOB Prices for the PBU Effective /i.test(npaLabel(v)));
-  const e = npaLabel(header[column]).match(/Effective (\d{1,2})(?:st|nd|rd|th)? ([A-Za-z]+),? (20\d{2})/);
-  if (!e) throw new Error('Changed NPA indicator header');
-  const period = ymd(e[3], monthIndex(e[2]), e[1]);
-  const points = new Map();
-  for (const row of sheetRows) {
-    const known = NPA_INDICATORS[npaLabel(row[1])];
-    if (!known) continue;
-    const raw = row[column];
-    if (raw == null || raw === '') throw new Error(`Missing NPA ${known[0]} indicator`);
-    addUnique(points, positive(observation('fuel.fob_price', period, Number(number(raw).toFixed(4)), known[1], known[0]), 10, 10000, 'NPA indicator'));
-  }
-  if (points.size !== Object.keys(NPA_INDICATORS).length) throw new Error('Missing NPA indicator rows');
-  return [...points.values()];
-}
 
 // ---- Burkina Faso SONABHY: official retail tariffs (Strapi JSON behind a Nuxt page) ----
 
@@ -289,7 +269,8 @@ const ZERA_PERIODS = [
 // the first price table of a product carries its heading. "As Of" is day-month-year.
 export function parseZeraPrices(html) {
   const source = cleanHtml(String(html));
-  const asOf = source.match(/As Of:\s*(\d{2})-(\d{2})-(20\d{2})/);
+  // ZERA's widget switched between "As Of:" and "As of:" on 2026-12-11.
+  const asOf = source.match(/As Of:\s*(\d{2})-(\d{2})-(20\d{2})/i);
   if (!asOf) throw new Error('Missing ZERA price date');
   const period = ymd(asOf[3], asOf[2], asOf[1]);
   // The class attribute may be quoted or, on the minified page, bare, and other attributes may follow it.
@@ -824,4 +805,313 @@ export function parseOil111Survey(payload, request, nowMs = Date.now()) {
   }
   if (counties < OIL111_MIN_COUNTIES) throw new Error(`Incomplete oil111 ${request.product} county survey`);
   return [...points.values()];
+}
+
+// ---- Peru Osinergmin SCOP: daily retail-distributor fuel price register (#11559) ----
+// Each row is a distributor's registered min/max price range in PEN/gal for one
+// product and delivery province. These are retail-distributor (minorista) prices,
+// not station pump prices. The file also contains a few service-station rows
+// ("ESTACIÓN DE SERVICIOS / GRIFOS") which are excluded so the series stays pure.
+
+export const OSINERGMIN_HOST = 'www.osinergmin.gob.pe';
+export const OSINERGMIN_CSV_URL = `https://${OSINERGMIN_HOST}/seccion/centro_documental/hidrocarburos/SCOP/SCOP-DOCS/Reporte-Diario/CL-Registro-precios-DMIN.csv`;
+const OSINERGMIN_ACTIVITY = 'DISTRIBUIDORES MINORISTAS DE COMBUSTIBLE LIQUIDOS';
+const OSINERGMIN_PRODUCTS = [
+  'Diesel B5 S-50',
+  'DIESEL B5',
+  'PETRÓLEO INDUSTRIAL Nº 6',
+  'PETRÓLEO INDUSTRIAL Nº 500',
+];
+const OSINERGMIN_HEADLINE = 'Diesel B5 S-50';
+const OSINERGMIN_COLUMNS = [
+  'ACTIVIDAD', 'REGISTRO_DE_HIDROCARBUROS', 'FECHA_DE_REGISTRO',
+  'PRODUCTO', 'PRECIO_MIN_SOLES', 'PRECIO_MAX_SOLES', 'UNIDAD',
+];
+const OSINERGMIN_WINDOW_MS = 30 * 86400000;
+const OSINERGMIN_MAX_UNREADABLE = 0.05;
+// Peru is UTC-5 year-round with no daylight saving time.
+const OSINERGMIN_OFFSET = '-05:00';
+
+const rawMedian = values => {
+  const s = [...values].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+const osinergminPrice = raw => {
+  if (!/^\d+(?:[.,]\d+)?$/.test(raw)) return NaN;
+  const value = Number(raw.replace(',', '.'));
+  return Number.isFinite(value) && value > 0 ? value : NaN;
+};
+
+/** Parse Osinergmin's semicolon-separated SCOP distributor CSV into PEN/gal midpoint medians. */
+export function parseOsinergminPrices(source, nowMs = Date.now(), { minDistributors = 10 } = {}) {
+  const { header, records, ragged } = csv(String(source), ';', { skipRagged: true });
+  if (OSINERGMIN_COLUMNS.some(c => !header.includes(c))) throw new Error('Changed Osinergmin price columns');
+  const latest = new Map();
+  let considered = ragged, unreadable = ragged;
+  for (const r of records) {
+    if (r.ACTIVIDAD !== OSINERGMIN_ACTIVITY) continue;
+    if (!OSINERGMIN_PRODUCTS.includes(r.PRODUCTO)) continue;
+    if (r.UNIDAD !== 'Galones') throw new Error(`Changed Osinergmin unit ${r.UNIDAD}`);
+    considered++;
+    const when = /^(\d{4})\/(\d{2})\/(\d{2}) (\d{2}:\d{2}:\d{2})(?:\.(\d+))?$/.exec(r.FECHA_DE_REGISTRO);
+    const isoDay = when ? `${when[1]}-${when[2]}-${when[3]}` : '';
+    const frac = when?.[5] ? `.${when[5].slice(0, 3).padEnd(3, '0')}` : '';
+    const rawMs = when ? Date.parse(`${isoDay}T${when[4]}${frac}${OSINERGMIN_OFFSET}`) : NaN;
+    const ms = Number.isFinite(rawMs) && new Date(rawMs - 5 * 3600000).toISOString().slice(0, 10) === isoDay ? rawMs : NaN;
+    const min = osinergminPrice(r.PRECIO_MIN_SOLES);
+    const max = osinergminPrice(r.PRECIO_MAX_SOLES);
+    if (!Number.isFinite(ms) || !Number.isFinite(min) || !Number.isFinite(max) || min > max || !r.REGISTRO_DE_HIDROCARBUROS) {
+      unreadable++;
+      continue;
+    }
+    if (ms > nowMs) continue;
+    const key = `${r.PRODUCTO}|${r.REGISTRO_DE_HIDROCARBUROS}`;
+    const mid = (min + max) / 2;
+    const prev = latest.get(key);
+    if (!prev || ms > prev.ms) latest.set(key, { product: r.PRODUCTO, ms, mids: [mid] });
+    else if (ms === prev.ms) prev.mids.push(mid);
+  }
+  if (!considered || unreadable / considered > OSINERGMIN_MAX_UNREADABLE) throw new Error('Unreadable Osinergmin rows');
+  const declarations = [...latest.values()];
+  const newest = declarations.reduce((maxMs, d) => (d.ms > maxMs ? d.ms : maxMs), -Infinity);
+  if (!Number.isFinite(newest)) throw new Error('Osinergmin distributor sample is incomplete');
+  const points = new Map();
+  for (const product of OSINERGMIN_PRODUCTS) {
+    const sample = declarations.filter(d => d.product === product && d.ms >= newest - OSINERGMIN_WINDOW_MS);
+    if (product === OSINERGMIN_HEADLINE && sample.length < minDistributors) {
+      throw new Error('Osinergmin distributor sample is incomplete');
+    }
+    if (!sample.length) continue;
+    const mids = sample.map(d => rawMedian(d.mids));
+    const productNewest = sample.reduce((maxMs, d) => (d.ms > maxMs ? d.ms : maxMs), -Infinity);
+    const period = validDay(new Date(productNewest - 5 * 3600000).toISOString().slice(0, 10));
+    addUnique(points, positive(observation('fuel.distributor_price', period, seargMedian(mids), 'PEN/gal', `${product}; median of distributors`), 1, 200, 'Osinergmin price'));
+  }
+  return [...points.values()];
+}
+
+// ---- Thailand EPPO: daily Bangkok retail price structure (#12061) ----
+// The daily workbook's first sheet is the English price structure. Its RETAIL
+// column is the reference pump price of the largest operator (the sheet notes
+// it is for public reference, not a government control price); the wholesale
+// columns are computed reference values, so only retail prices are published.
+// The two fuel-oil rows carry no retail price and are skipped.
+
+export const EPPO_HOST = 'www.eppo.go.th';
+export const EPPO_MEDIA_URL = `https://${EPPO_HOST}/wp-json/wp/v2/media?search=pt-price-st&per_page=30&orderby=date&order=desc&_fields=date,date_gmt,slug,source_url,mime_type`;
+const EPPO_FILE = /^https:\/\/www\.eppo\.go\.th\/wp-content\/uploads\/(20\d{2})\/(\d{2})\/pt-price-st-(20\d{2})-(\d{1,2})-(\d{1,2})(?:-\d+)?\.xlsx$/;
+
+// The newest pt-price-st workbook in the media library; a re-uploaded file for
+// the same day (the `-<n>` suffix) wins on its upload time. File names do not
+// zero-pad the month or day (pt-price-st-2026-9-30.xlsx).
+export function discoverEppoWorkbook(media) {
+  if (!Array.isArray(media)) throw new Error('Invalid EPPO media index');
+  let best;
+  for (const item of media) {
+    if (item?.mime_type && item.mime_type !== 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') continue;
+    const m = typeof item?.source_url === 'string' && item.source_url.match(EPPO_FILE);
+    // Uploaded in its own month, or the next one for a late month-end file. Older
+    // days re-uploaded in bulk (January files backfilled in April) are skipped.
+    const uploadLag = m && (Number(m[1]) * 12 + Number(m[2])) - (Number(m[3]) * 12 + Number(m[4]));
+    if (!m || uploadLag < 0 || uploadLag > 1) continue;
+    let day;
+    try { day = ymd(m[3], m[4], m[5]); } catch { continue; }
+    const postedAt = typeof item.date_gmt === 'string' ? item.date_gmt : '';
+    if (!best || day > best.day || (day === best.day && postedAt > best.postedAt)) {
+      best = { day, url: publicUrl(item.source_url, [EPPO_HOST]), postedAt };
+    }
+  }
+  if (!best) throw new Error('Missing EPPO price workbook');
+  return { day: best.day, url: best.url };
+}
+
+const EPPO_PRODUCTS = {
+  'GASOHOL95 E10': ['Gasohol 95 E10; Bangkok', 'THB/l'],
+  'GASOHOL91': ['Gasohol 91; Bangkok', 'THB/l'],
+  'GASOHOL95 E20': ['Gasohol 95 E20; Bangkok', 'THB/l'],
+  'GASOHOL95 E85': ['Gasohol 95 E85; Bangkok', 'THB/l'],
+  'ULG95 (Premium)': ['Premium ULG 95; Bangkok', 'THB/l'],
+  'H-DIESEL': ['Diesel; Bangkok', 'THB/l'],
+  'H-DIESEL B20': ['Diesel B20; Bangkok', 'THB/l'],
+  'FO 600 (1) 2%S': null,
+  'FO 1500 (2) 2%S': null,
+  'LPG (BAHT/KILOGRAM)': ['LPG; Bangkok', 'THB/kg'],
+};
+const EPPO_COLUMNS = ['EX-REFIN.', 'DISCOUNT', 'EXCISE TAX', 'M. TAX', 'OIL FUND', 'CONSV. FUND', 'WHOLESALE (WS)', 'VAT (WS)', 'WS&VAT', 'MARKETING MARGIN', 'VAT (MM)', 'RETAIL'];
+const eppoLabel = v => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : v);
+const eppoDay = v => {
+  if (v instanceof Date && Number.isFinite(v.getTime())) return v.toISOString().slice(0, 10);
+  if (Number.isInteger(v) && v > 30000 && v < 60000) return new Date(Date.UTC(1899, 11, 30) + v * 86400000).toISOString().slice(0, 10);
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
+  return null;
+};
+
+/** Parse the English EPPO price-structure sheet into Bangkok retail prices. */
+export function parseEppoRows(sheetRows) {
+  const titleAt = sheetRows.findIndex(row => row.some(v => eppoLabel(v) === 'PRICE STRUCTURE OF PETROLEUM PRODUCT IN BANGKOK'));
+  const headerAt = sheetRows.findIndex(row => eppoLabel(row[1]) === 'UNIT: BAHT/LITRE' || row.some(v => eppoLabel(v) === 'UNIT: BAHT/LITRE'));
+  if (titleAt < 0 || headerAt < 0 || headerAt <= titleAt) throw new Error('Unknown EPPO price sheet');
+  const header = sheetRows[headerAt].map(eppoLabel);
+  const labelCol = header.indexOf('UNIT: BAHT/LITRE');
+  const retailCol = header.indexOf('RETAIL');
+  if (labelCol < 0 || retailCol < 0 || EPPO_COLUMNS.some(c => !header.includes(c))) throw new Error('Changed EPPO price columns');
+  let period;
+  for (const row of sheetRows.slice(titleAt, headerAt)) {
+    for (const v of row) { period = eppoDay(v); if (period) break; }
+    if (period) break;
+  }
+  if (!period) throw new Error('Missing EPPO price date');
+  validDay(period);
+  const points = new Map();
+  for (const row of sheetRows.slice(headerAt + 1)) {
+    const label = eppoLabel(row[labelCol]);
+    if (typeof label !== 'string' || !label) continue;
+    if (label === 'Exchange Rate') break;
+    if (!Object.hasOwn(EPPO_PRODUCTS, label)) throw new Error(`Unknown EPPO product ${label}`);
+    const product = EPPO_PRODUCTS[label];
+    if (!product) continue;
+    const raw = row[retailCol];
+    if (raw == null || raw === '') throw new Error(`Missing EPPO ${label} retail price`);
+    addUnique(points, positive(observation('fuel.retail_price', period, raw, product[1], product[0]), 5, 100, 'EPPO price'));
+  }
+  const expected = Object.values(EPPO_PRODUCTS).filter(Boolean).length;
+  if (points.size !== expected) throw new Error('Missing EPPO retail prices');
+  return [...points.values()];
+}
+
+// ---- Japan ANRE: weekly service-station price survey (#12569) ----
+// The results page links one detail workbook, named for its publication day
+// (YYMMDD.xlsx). The s5 file is the history back to 1990 and the letter-suffixed
+// files are other surveys, so only an unsuffixed detail file is the weekly release.
+// The prefecture sheet's newest columns are the Monday survey: high-octane,
+// regular and diesel in yen per litre, and kerosene store and delivery prices
+// per 18 litres, for every prefecture, bureau and the national average.
+// ANRE answers 403 unless the request sends a browser User-Agent and this page
+// as Referer (checked 2026-12-15). The WorldMonitor User-Agent is refused.
+
+export const ANRE_HOST = 'www.enecho.meti.go.jp';
+export const ANRE_RESULTS_URL = `https://${ANRE_HOST}/statistics/petroleum_and_lpgas/pl007/results.html`;
+export const ANRE_PREFECTURE_SHEET = '公表資料（都道府県別）';
+export const ANRE_FETCH_HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+  Referer: ANRE_RESULTS_URL,
+};
+const ANRE_FILE = /href="([^"]*\/statistics\/petroleum_and_lpgas\/pl007\/xlsx\/(\d{2})(\d{2})(\d{2})\.xlsx)"/g;
+const anreNorm = value => String(value ?? '').replace(/[\s\u3000]/g, '').replace(/[¥￥\\]/g, ''); // pragma: allowlist secret
+const anreDay = value => {
+  if (value instanceof Date && Number.isFinite(value.getTime())) return validDay(value.toISOString().slice(0, 10));
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value)) return validDay(value.slice(0, 10));
+  return null;
+};
+
+// Newest unsuffixed detail workbook on the results page. The file name is the
+// publication day, not the Monday the prices were surveyed.
+export function discoverAnreWorkbook(html) {
+  if (typeof html !== 'string') throw new Error('Invalid ANRE results page');
+  // Comments are not published links. The page warns that a refresh can still
+  // show an older copy, and a commented newer file must not win.
+  const weekly = cleanHtml(html).split(/<h2\b[^>]*\bid=["']headline2["']/i)[0];
+  let best;
+  for (const match of weekly.matchAll(ANRE_FILE)) {
+    let day;
+    try { day = ymd(2000 + Number(match[2]), match[3], match[4]); } catch { continue; }
+    const url = publicUrl(new URL(match[1], ANRE_RESULTS_URL).href, [ANRE_HOST]);
+    if (!best || day > best.day) best = { day, url };
+  }
+  if (!best) throw new Error('Missing ANRE price workbook');
+  return best;
+}
+
+// Labels as printed, after spaces and the yen sign (stored as a backslash) are removed.
+const ANRE_PLACES = {
+  '北海道局': 'Hokkaido', '青森': 'Aomori', '岩手': 'Iwate', '宮城': 'Miyagi', '秋田': 'Akita', '山形': 'Yamagata', '福島': 'Fukushima', '東北局': 'Tohoku',
+  '茨城': 'Ibaraki', '栃木': 'Tochigi', '群馬': 'Gunma', '埼玉': 'Saitama', '千葉': 'Chiba', '東京': 'Tokyo', '神奈川': 'Kanagawa', '新潟': 'Niigata', '長野': 'Nagano', '山梨': 'Yamanashi', '静岡': 'Shizuoka', '関東局': 'Kanto',
+  '愛知': 'Aichi', '岐阜': 'Gifu', '三重': 'Mie', '富山': 'Toyama', '石川': 'Ishikawa', '中部局': 'Chubu',
+  '福井': 'Fukui', '滋賀': 'Shiga', '京都': 'Kyoto', '奈良': 'Nara', '大阪': 'Osaka', '兵庫': 'Hyogo', '和歌山': 'Wakayama', '近畿局': 'Kinki',
+  '鳥取': 'Tottori', '島根': 'Shimane', '岡山': 'Okayama', '広島': 'Hiroshima', '山口': 'Yamaguchi', '中国局': 'Chugoku',
+  '徳島': 'Tokushima', '香川': 'Kagawa', '愛媛': 'Ehime', '高知': 'Kochi', '四国局': 'Shikoku',
+  '福岡': 'Fukuoka', '佐賀': 'Saga', '長崎': 'Nagasaki', '熊本': 'Kumamoto', '大分': 'Oita', '宮崎': 'Miyazaki', '鹿児島': 'Kagoshima', '九州局': 'Kyushu',
+  '沖縄局': 'Okinawa', '九州沖縄局': 'Kyushu and Okinawa', '全国': 'national',
+};
+const ANRE_PRODUCTS = [
+  { name: 'High-octane', unit: 'JPY/l', min: 100, max: 300, pack: '', match: label => label.startsWith('ハイオク') },
+  { name: 'Regular', unit: 'JPY/l', min: 100, max: 300, pack: '', match: label => label.startsWith('レギュラー') },
+  { name: 'Diesel', unit: 'JPY/l', min: 100, max: 300, pack: '', match: label => label.startsWith('軽油') },
+  { name: 'Kerosene store', unit: 'JPY/18l', min: 1000 + 500, max: 6000, pack: '18', match: label => label.startsWith('店頭') },
+  { name: 'Kerosene delivery', unit: 'JPY/18l', min: 1000 + 500, max: 6000, pack: '18', match: label => label.startsWith('配達') },
+];
+
+function anreColumnUnit(rawHeader, product) {
+  const raw = String(rawHeader ?? '');
+  const label = anreNorm(raw);
+  if (!/[¥￥\\]/.test(raw) || !label.includes('㍑')) throw new Error(`Changed ANRE ${product.name} unit`);
+  const pack = label.match(/(\d+)(?=㍑)/)?.[1] ?? '';
+  if (pack !== product.pack) throw new Error(`Changed ANRE ${product.name} unit`);
+}
+
+/** Parse the prefecture sheet of one weekly ANRE workbook. `publishedOn` is the file name's day. */
+export function parseAnrePrices(rows, publishedOn, nowMs = Date.now()) {
+  if (!Array.isArray(rows) || !rows.slice(0, 4).some(row => row?.some(cell => anreNorm(cell).includes('都道府県別')))) throw new Error('Unknown ANRE price sheet');
+  const headerAt = rows.findIndex(row => row?.some(cell => anreNorm(cell).startsWith('レギュラー')));
+  const dates = headerAt >= 0 ? rows[headerAt + 1] : null;
+  if (!dates) throw new Error('Unknown ANRE price sheet');
+  const header = rows[headerAt].map(anreNorm);
+  const rawHeader = rows[headerAt];
+  let survey;
+  const columns = ANRE_PRODUCTS.map(product => {
+    const cols = header.flatMap((label, index) => product.match(label) ? [index] : []);
+    if (cols.length < 2) throw new Error('Changed ANRE price columns');
+    const col = Math.max(...cols);
+    anreColumnUnit(rawHeader[col], product);
+    const day = anreDay(dates[col]);
+    if (!day) throw new Error('Missing ANRE survey date');
+    const earlier = cols.filter(index => index !== col).map(index => anreDay(dates[index])).filter(Boolean);
+    if (earlier.some(prior => prior >= day)) throw new Error('Changed ANRE price columns');
+    if (!survey) survey = day;
+    else if (survey !== day) throw new Error('ANRE products disagree on the survey date');
+    return { ...product, col };
+  });
+  const published = validDay(publishedOn);
+  const gapDays = (Date.parse(`${published}T00:00:00Z`) - Date.parse(`${survey}T00:00:00Z`)) / 86400000;
+  if (gapDays < 0 || gapDays > 7) throw new Error('ANRE survey date does not match its file');
+  const today = new Date(nowMs + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  if (survey > today) throw new Error('Future ANRE survey');
+  const points = new Map();
+  const seen = new Set();
+  for (const row of rows.slice(headerAt + 2)) {
+    const key = anreNorm(row?.[1]);
+    if (!key) continue;
+    if (!Object.hasOwn(ANRE_PLACES, key)) throw new Error(`Unknown ANRE area ${key}`);
+    if (seen.has(key)) throw new Error(`Duplicate ANRE area ${key}`);
+    seen.add(key);
+    const place = ANRE_PLACES[key];
+    for (const product of columns) {
+      const raw = row[product.col];
+      if (raw == null || raw === '') throw new Error(`Missing ANRE ${product.name} price for ${place}`);
+      addUnique(points, positive(observation('fuel.retail_price', survey, raw, product.unit, `${product.name}; ${place}`), product.min, product.max, 'ANRE price'));
+    }
+    if (key === '全国') break;
+  }
+  if (seen.size !== Object.keys(ANRE_PLACES).length) throw new Error('Incomplete ANRE survey');
+  return [...points.values()];
+}
+
+// A stale results page must not replace a newer survey, and a survey older
+// than the feed's content budget must not publish. The same survey day can
+// still correct a price.
+export function assertAnreSurveyCurrent(points, previous, nowMs, maxAgeDays) {
+  const survey = points?.[0]?.period;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(survey ?? '') || points.some(point => point.period !== survey)) {
+    throw new Error('Missing ANRE survey date');
+  }
+  const ageMs = nowMs - Date.parse(`${survey}T00:00:00Z`);
+  if (!(ageMs >= 0) || ageMs > maxAgeDays * 86400000) throw new Error('ANRE survey is outside its age limit');
+  const saved = (previous?.observations ?? [])
+    .map(point => point?.period)
+    .filter(period => /^\d{4}-\d{2}-\d{2}$/.test(period ?? ''))
+    .sort()
+    .at(-1);
+  if (saved && survey < saved) throw new Error('ANRE survey regresses');
 }

@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { fetchRegionalEnergyFeed } from '../scripts/_regional-energy-source.mjs';
 import feeds from '../scripts/shared/regional-energy-feeds.json' with { type: 'json' };
 import {
-  localDay, localDayStart, wallClockUtc, emsJson, emsLiveUrl, emsRealisedUrl, parseEmsLive, parseEmsRealised,
+  localDay, localDayStart, wallClockUtc, emsJson, emsLiveUrl, emsRealisedUrl, parseEmsLive, parseEmsRealised, parseEmsConsolidated,
   NOSBIH_AJAX_URL, nosbihForm, parseNosbih, MEPSO_HOME_URL, discoverMepsoPdfs, parseMepso,
 } from '../scripts/lib/regional-energy-feeds.mjs';
 
@@ -54,10 +54,34 @@ describe('EMS Serbia hourly load', () => {
     assert.equal(at(points, 'demand', '2026-11-26T01:00:00.000Z', 'provisional'), 4060.72);
   });
 
+  it('keeps publishing the hours EMS has when it skips one', () => {
+    // EMS's live day can miss an hour: on 8 December row _14 (13:00) was
+    // followed by _16 (15:00). Each row still names its own hour, so the gap
+    // costs one point instead of the whole day.
+    const live = emsJson(raw('ems-live-2026-12-08-gap.json'));
+    assert.equal(live[14].DATUMVREME, '20261208_16');
+    const points = parseEmsLive(live, '2026-12-08');
+    assert.equal(points.length, live.length);
+    assert.equal(points.filter(p => p.period === '2026-12-08T13:00:00.000Z').length, 0, 'the skipped 14:00 local hour has no point');
+    assert.equal(at(points, 'demand', '2026-12-08T12:00:00.000Z', 'provisional'), live[13].value);
+    assert.equal(at(points, 'demand', '2026-12-08T14:00:00.000Z', 'provisional'), live[14].value);
+  });
+
   it('treats the PHP notice and null of a day without live values as no data', () => {
     assert.match(raw('ems-live-2026-11-25.txt'), /Notice/);
     assert.deepEqual(parseEmsLive(emsJson(raw('ems-live-2026-11-25.txt')), '2026-11-25'), []);
     assert.throws(() => emsJson('<b>Fatal error</b>'), /Invalid EMS response/);
+  });
+
+  it('reads no live hours once EMS serves the day in its consolidated shape', () => {
+    // For a day it no longer treats as today, aload answers like its own page's
+    // "past day" branch: [hourly values S01..S24, signed row]. The values are the
+    // realised row dload publishes, so the live reader has nothing to add.
+    const consolidated = emsJson(raw('ems-live-2026-11-24-consolidated.json'));
+    assert.deepEqual(consolidated[0], emsJson(raw('ems-realised-2026-11-24.json'))[1][0]);
+    assert.deepEqual(parseEmsLive(consolidated, '2026-11-24'), []);
+    const { S24, ...rest } = consolidated[0];
+    assert.throws(() => parseEmsLive([{ ...rest, H24: S24 }, consolidated[1]], '2026-11-24'), /Changed EMS live load row: \{"S01":4419/);
   });
 
   it('reads only the realised row of a consolidated day, hour 1 to 24', () => {
@@ -81,6 +105,11 @@ describe('EMS Serbia hourly load', () => {
     assert.throws(() => parseEmsLive([live[1], live[0]], '2026-11-26'), /Changed EMS live load row/);
     assert.throws(() => parseEmsLive([{ ...live[0], time: '2026-11-26 24:00:00' }], '2026-11-26'), /Changed EMS live load row/);
     assert.throws(() => parseEmsLive([{ ...live[0], value: 99999 }], '2026-11-26'), /Implausible EMS load/);
+    // A row whose number disagrees with its own hour, a repeated hour and a
+    // backwards step are still changes, not gaps.
+    assert.throws(() => parseEmsLive([{ ...live[0], DATUMVREME: '20261126_02' }], '2026-11-26'), /Changed EMS live load row/);
+    assert.throws(() => parseEmsLive([live[0], live[0]], '2026-11-26'), /Changed EMS live load row/);
+    assert.throws(() => parseEmsLive([live[0], live[2], live[1]], '2026-11-26'), /Changed EMS live load row/);
     const realised = emsJson(raw('ems-realised-2026-11-24.json'));
     const { S24, ...short } = realised[1][0];
     assert.throws(() => parseEmsRealised([realised[0], [short]], '2026-11-24'), /Changed EMS realised load row/);
@@ -209,6 +238,75 @@ describe('Balkan grid feeds through the regional source', () => {
     assert.equal(data.observations.length, 8);
     assert.ok(data.observations.every(p => p.area === ''));
     assert.equal(data.observedAt, '2026-11-24T22:00:00.000Z');
+  });
+
+  it('EMS publishes the consolidated day when the live endpoint stops serving today', async () => {
+    // 2026-12-05: from 15:18 local the live endpoint stopped answering with
+    // today's hourly rows, and every run failed until midnight.
+    const served = {
+      [emsLiveUrl('2026-11-26')]: raw('ems-live-2026-11-24-consolidated.json'),
+      [emsRealisedUrl('2026-11-25')]: raw('ems-realised-2026-11-25.json'),
+      [emsRealisedUrl('2026-11-24')]: raw('ems-realised-2026-11-24.json'),
+    };
+    const fetchFn = async url => new Response(served[url] ?? 'unexpected', { status: url in served ? 200 : 500 });
+    const data = await fetchRegionalEnergyFeed('ems', { fetchFn, nowMs: NOW });
+    assert.equal(data.observations.length, 8);
+    assert.ok(data.observations.every(p => p.area === ''));
+    assert.equal(data.observedAt, '2026-11-24T22:00:00.000Z');
+  });
+
+  it('EMS reads a past day from the live endpoint when the realised endpoint crashes', async () => {
+    // From 2026-12-16 dload/get_results.php answered every day with a PHP
+    // fatal error, and the whole feed failed although aload still served.
+    const fatal = raw('ems-realised-2026-12-16-fatal.txt');
+    const served = {
+      [emsLiveUrl('2026-11-26')]: raw('ems-live-2026-11-26.json'),
+      [emsRealisedUrl('2026-11-25')]: fatal,
+      [emsLiveUrl('2026-11-25')]: raw('ems-live-2026-11-25.txt'),
+      [emsRealisedUrl('2026-11-24')]: fatal,
+      [emsLiveUrl('2026-11-24')]: raw('ems-live-2026-11-24-consolidated.json'),
+    };
+    const calls = [];
+    const fetchFn = async url => {
+      calls.push(url);
+      return new Response(served[url] ?? 'unexpected', { status: url in served ? 200 : 500 });
+    };
+    const data = await fetchRegionalEnergyFeed('ems', { fetchFn, nowMs: NOW });
+    assert.deepEqual(calls, Object.keys(served));
+    assert.equal(data.observations.filter(p => p.area === 'provisional').length, 3);
+    assert.equal(data.observations.filter(p => p.area === '').length, 8);
+    assert.equal(data.observedAt, '2026-11-26T01:00:00.000Z');
+  });
+
+  it('EMS rejects a consolidated live day whose shape changed', () => {
+    const consolidated = emsJson(raw('ems-live-2026-11-24-consolidated.json'));
+    const { S24, ...short } = consolidated[0];
+    assert.throws(() => parseEmsConsolidated([short, consolidated[1]], '2026-11-24'), /Changed EMS (consolidated|realised) load/);
+    assert.throws(() => parseEmsConsolidated([consolidated[0]], '2026-11-24'), /Changed EMS consolidated load/);
+    assert.equal(parseEmsConsolidated(consolidated, '2026-11-24').length, 24);
+    assert.deepEqual(parseEmsConsolidated(null, '2026-11-25'), [], 'no data for the day');
+    assert.deepEqual(parseEmsConsolidated(emsJson(raw('ems-live-2026-11-26.json')), '2026-11-26'), [], 'still served as today');
+    // 25 October: 02:00 occurs twice, so its row is dropped, but a damaged value
+    // there still means a changed response.
+    const dst = [0, 1, 2].map(h => ({ DATUMVREME: `20261025_0${h + 1}`, time: `2026-10-25 0${h}:00:00`, value: 4000 }));
+    assert.equal(parseEmsLive(dst, '2026-10-25').length, 2);
+    assert.throws(() => parseEmsLive([dst[0], dst[1], { ...dst[2], value: undefined }], '2026-10-25'), /Invalid energy measurement/);
+    // The same on the consolidated shape: the 25-hour day is not published, but
+    // a damaged value in it is still a changed response.
+    const wide = [consolidated[0], consolidated[1]];
+    assert.deepEqual(parseEmsConsolidated(wide, '2026-10-25'), []);
+    assert.throws(() => parseEmsConsolidated([{ ...consolidated[0], S03: null }, consolidated[1]], '2026-10-25'), /Invalid energy measurement/);
+    assert.throws(() => parseEmsConsolidated([{ DATUMVREME: '20261125_01' }], '2026-11-25'), /Changed EMS live load row/,
+      'damaged rows of a day still served as today fail rather than skip it');
+  });
+
+  it('EMS still fails on a realised response it cannot read that is not the crash page', async () => {
+    const served = {
+      [emsLiveUrl('2026-11-26')]: raw('ems-live-2026-11-26.json'),
+      [emsRealisedUrl('2026-11-25')]: '<html>maintenance</html>',
+    };
+    const fetchFn = async url => new Response(served[url] ?? 'unexpected', { status: url in served ? 200 : 500 });
+    await assert.rejects(fetchRegionalEnergyFeed('ems', { fetchFn, nowMs: NOW }), /Invalid EMS response/);
   });
 
   it('NOS BiH posts yesterday and today with Connection: close', async () => {

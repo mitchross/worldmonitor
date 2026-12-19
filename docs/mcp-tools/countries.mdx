@@ -1,7 +1,7 @@
 ---
 title: "MCP tools: Country intelligence"
 sidebarTitle: "Country intelligence"
-description: "World Monitor MCP tool reference for country risk, history, coverage, country briefs and travel risk drafts: parameters, freshness, backing API endpoints and example calls."
+description: "World Monitor MCP tools for country risk, history, coverage, country briefs, and travel risk drafts: parameters, freshness, API endpoints, and examples."
 ---
 
 Part of the [MCP Tools Reference](/mcp-tools-reference), which indexes every tool. Connection, auth, plans and errors are in the [MCP Server overview](/mcp-overview).
@@ -167,6 +167,8 @@ curl -s https://worldmonitor.app/mcp \
 </CodeGroup>
 
 ### `prepare_travel_risk_assessment`
+
+The list summarizes each itinerary item. Call `describe_tool` with `{"tool_name":"prepare_travel_risk_assessment"}` for the nested country, city and date constraints. The server validates these on every request.
 
 Draft a travel risk assessment for an itinerary of up to 6 countries, for an analyst to review and finish. The draft has 9 numbered sections. Sections 1 to 7 cover the summary and rating, government travel advice, security, natural hazards, health, getting in and out, and communications. Section 8 lists the topics no feed covers, and section 9 lists the sources with their capture time. The tool returns the draft as Markdown in `markdown` and the same content structured in `document`.
 

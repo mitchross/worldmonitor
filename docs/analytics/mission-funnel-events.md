@@ -27,6 +27,7 @@ module graph).
 | Event | Fired from | Extra fields | Notes |
 |---|---|---|---|
 | `mission-picker-shown` | `openMissionPresetPopover` (single emission site) | `trigger`: `auto` \| `manual` \| `agent`; `surface`: `desktop` \| `mobile` | `auto` = deferred first-paint prompt; `agent` = WebMCP entry — exclude from human-funnel reads |
+| `mission-picker-dismissed` | Mission picker close, keep-default, Escape, and outside-click handlers | `trigger`: `auto` \| `manual` \| `agent`; `surface`: `desktop` \| `mobile`; `reason`: `close` \| `escape` \| `outside` \| `keep-default` | Separates explicit dismissal (`close`, `escape`, `keep-default`, which suppresses future auto-opens) from accidental outside clicks (`outside`, which leaves auto-open eligibility intact) |
 | `mission-selected` | `applyMissionPreset`, after the preset persists | `missionId` (bucketed), `source`: `user` \| `agent` | `agent` = WebMCP apply |
 | `panel-viewed` | IntersectionObserver in `setupPanelViewTracking` (≥30% visible) | `panelKey` (bucketed) | Global denominator. Deduped **once per panel per tab session** (sessionStorage, KTD5); late-mounted panels join via a MutationObserver. Agent-driven views suppressed by `agent-analytics-privacy` (search flows and agent mission applies) |
 | `pro-preview-viewed` | `ProPreviewSection` (Release 1) | `missionId`, `panelKey` | First VIEW, not render: emits when the preview first intersects the viewport, once per preview per tab session, and is suppressed for agent-driven mounts (WebMCP mission applies and panel enables use the same per-panel suppression window as `panel-viewed`) |
@@ -43,12 +44,13 @@ their emission sites with the preview component.
 
 Funnel events exist only for hosts listed in `UMAMI_DOMAINS`
 (`src/services/analytics.ts`) — the tracker self-disables everywhere else.
-As of 2026-09-04 that is the apex, `www`, `happy`, and `finance` (finance
-re-added so the finance-only `nq-day-trader` mission became measurable;
-upstream Umami #4183 still drops ~4-8% of collector writes on affected
-hosts, an accepted noise floor). `tech` and `commodity` remain dark: a
-mission scoped to those variants produces **no funnel data**, and zero
-events from such a mission means "unmeasured", never "unused".
+All six hosted dashboard variants (`worldmonitor.app`, `www.worldmonitor.app`,
+`tech.worldmonitor.app`, `finance.worldmonitor.app`, `commodity.worldmonitor.app`,
+`happy.worldmonitor.app`, and `energy.worldmonitor.app`) are enabled following
+the Umami `#4183` remediation in `Dockerfile.umami` (`#6034`, `#6051`, `#6057`).
+Preview deployments and self-hosted origins remain excluded. Historical snapshots
+before `tech`, `commodity`, and `energy` were re-enabled contain no funnel data
+for those hosts — treat pre-restoration zeroes there as "unmeasured", not "unused".
 
 ## Baseline and threshold procedure
 

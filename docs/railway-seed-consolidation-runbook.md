@@ -1178,8 +1178,8 @@ any red check anywhere strands this service's builds.
 | **Watch paths** | See `scripts/railway-services.json` (exact runtime closure; run `node scripts/audit-railway-watch-paths.mjs`) |
 | **Replaces** | 2 services |
 | **Net savings** | 1 slot |
-| **Members** | CII Economic Stress (1h), Correlation (5min), Market-Alert-Ledger (5min), Cross-Source Signals (15min), US States Grid Disruption Clock (10min), Cross-Strait Activity (3h), China Decision Signals (15min), Regional Snapshots (6h), Tension Evidence (15min) |
-| **Required env** | `JAPAN_MOD_PROXY_URL` or `PROXY_URL` (Cross-Strait Activity's Japan MOD exit; the section declares an any-of group, so either satisfies it and only an environment with neither fails as `CONFIG_ERROR`) |
+| **Members** | CII Economic Stress (1h), Correlation (5min), Market-Alert-Ledger (5min), Cross-Source Signals (15min), US States Grid Disruption Clock (10min), Cross-Strait Activity (3h), China Decision Signals (15min), Regional Snapshots (6h), Tension Evidence (15min), Cyber Incidents (30min) |
+| **Required env** | `JAPAN_MOD_PROXY_URL` or `PROXY_URL` (Cross-Strait Activity's Japan MOD exit; the section declares an any-of group, so either satisfies it and only an environment with neither fails as `CONFIG_ERROR`); `OPENROUTER_API_KEY` (Cyber Incidents' extraction model; without it that section fails as `CONFIG_ERROR` and the layer keeps its last snapshot) |
 | **Note** | US States Grid Disruption Clock polls public outage and warning feeds. Cross-Strait Activity uses bounded MND/Japan MOD requests and a 3h freshness gate. China Decision Signals validates and republishes the public composition from its domain lanes. The bundle enforces a 570s wall-time admission budget so a non-fitting due section defers. This does not guarantee completion before the next five-minute tick or a maximum tick duration. |
 
 CII Economic Stress reads six existing Redis inputs within a 30s section budget.
@@ -1390,8 +1390,8 @@ last-good observations with an unavailable source status.
 | **Watch paths** | `scripts/**`, `shared/**` |
 | **Replaces** | 6 services |
 | **Net savings** | 5 slots |
-| **Members** | BIS Data (12h), CBR Rates (daily), BoC Valet (daily), StatCan WDS (daily), China Macro (36h), China Release Calendar (36h), China Policy Events (6h), BIS Extended (12h), BLS Series (daily), Eurostat (daily), Eurostat House Prices (7d), Eurostat Government Debt (2d), Eurostat Industrial Production (daily), IMF Macro (30d), National Debt (30d), FAO FFPI (daily), World Bank External Debt (30d), BIS LBS (7d), FATF Listing (30d), Education Attainment (7d), World CPI IMF (daily), World CPI Eurostat (daily), World CPI JP e-Stat (daily), World CPI AU ABS (daily) |
-| **Wall budget** | 550 seconds, with bounded parallel freshness prefetch. The runner defers a section when its timeout plus 10-second kill grace cannot fit, leaving time for the scheduler's bounded acknowledgement before Railway's 600-second limit. Physical Premiums leads 08:00 and 09:00; Education leads Sunday 08:00 with Physical second. At 10:00, one macro member leads according to the persistent `bundle:turn:macro` cursor, followed by Physical and the remaining rotated members. The existing scheduler lease prevents overlapping rotation turns; completed failed runs advance the cursor too. Every macro member, including never-seeded food feeds, therefore receives a first admission slot within one rotation, even if earlier members repeatedly time out. Completed members skip through their interval gates. Apply the updated source-controlled cron only during an approved Railway rollout. |
+| **Members** | BIS Data (12h), CBR Rates (daily), BoC Valet (daily), StatCan WDS (daily), China Macro (36h), China Release Calendar (36h), China Policy Events (6h), BIS Extended (12h), BLS Series (daily), Eurostat (daily), Eurostat House Prices (7d), Eurostat Government Debt (2d), Eurostat Industrial Production (daily), IMF Macro (30d), National Debt (30d), National Debt Treasury anchor (daily; first at 10:00, second at 08:00 and 09:00), FAO FFPI (daily), World Bank External Debt (30d), BIS LBS (7d), FATF Listing (30d), Education Attainment (7d), World CPI IMF (daily), World CPI Eurostat (daily), World CPI JP e-Stat (daily), World CPI AU ABS (daily) |
+| **Wall budget** | 550 seconds, with bounded parallel freshness prefetch. The runner defers a section when its timeout plus 10-second kill grace cannot fit, leaving time for the scheduler's bounded acknowledgement before Railway's 600-second limit. Physical Premiums leads 08:00 and 09:00 with the National Debt Treasury anchor second; Education leads Sunday 08:00 with the Treasury anchor second and Physical third. At 10:00, the Treasury anchor leads, then one macro member according to the persistent `bundle:turn:macro` cursor, followed by Physical and the remaining rotated members. The existing scheduler lease prevents overlapping rotation turns; completed failed runs advance the cursor too. Every macro member, including never-seeded food feeds, therefore receives a first admission slot within one rotation, even if earlier members repeatedly time out. Completed members skip through their interval gates. Apply the updated source-controlled cron only during an approved Railway rollout. |
 
 ### Bundle 9: seed-bundle-health
 
@@ -1493,7 +1493,7 @@ entries.
 |---|---|
 | **Service name** | `seed-bundle-resilience-recovery` |
 | **Start command** | `node scripts/seed-bundle-resilience-recovery.mjs` |
-| **Cron schedule** | Monthly recovery cadence; use the active Railway schedule for the existing service |
+| **Cron schedule** | `0 6 5 * *` (monthly on the 5th at 06:00 UTC — staggered off the 1st `seed-comtrade-bilateral-hs4` and 15th `seed-comtrade-bilateral-hs4-ext` so they do not share the 500/day Comtrade quota) |
 | **Watch paths** | `scripts/**`, `shared/**` |
 | **Purpose** | Dedicated Country Resilience recovery inputs bundle |
 | **Members** | Fiscal Space, Reserve Adequacy, External Debt, Import HHI, Fuel Stocks, Re-export Share, Sovereign Wealth |
@@ -1659,6 +1659,80 @@ fetch('https://backboard.railway.com/graphql/v2',{method:'POST',
    if(cs.length)console.log(e.node.name.padEnd(40),cs.join(','));}))"
 ```
 
+#### Incident workers in a separate project
+
+The two crons run in the private `world-monitor-incidents` production project. The primary `world-monitor` project reached its service limit. Its registry sync and the query above do not cover these two services. Connect each service to `koala73/worldmonitor` on `main` at the repository root. Set its config path before connecting so Railway uses the worker image instead of the dashboard Dockerfile.
+
+| Service | Start command | Schedule | Setup |
+|---|---|---|---|
+| seed-public-safety-incidents | `node scripts/seed-public-safety-incidents.mjs` | `10,40 * * * *` UTC | Set the config file to `/railway.seed-public-safety-incidents.json`. Use the same Upstash REST URL and token as the retained EU reports job. Verify the first snapshot before starting dispatch. |
+| dispatch-incident-webhooks | `node --import tsx scripts/dispatch-incident-webhooks.mjs` | `*/5 * * * *` UTC | Set the config file to `/railway.dispatch-incident-webhooks.json`. Match the API's INCIDENTS_CURSOR_SECRET and Redis namespace, plus the relay's Convex URL, relay secret and all active notification encryption key versions. |
+
+Keep both workers on the production Upstash REST URL and token. On the dispatcher, set `CONVEX_URL`, `CONVEX_SITE_URL`, `CONVEX_NOTIFICATION_RELAY_SECRET`, and the relay's `ENCRYPTION_KEY_V<n>` values (or `NOTIFICATION_ENCRYPTION_KEY` for legacy v1). Keep `INCIDENTS_CURSOR_SECRET` identical to Vercel production. Rotate copied credentials in both projects.
+
+Verify a scheduled producer run, the Redis snapshot and authenticated France list and change queries. Check source freshness separately with `get-incident-coverage`. A successful dispatcher run with zero subscriptions verifies startup and relay access only. For a failed build, restore the previous successful worker image and verify the next scheduled execution.
+
+##### Optional France incident comparison
+
+On `seed-public-safety-incidents` only, set `OPENROUTER_API_KEY` and an explicit
+`FRANCE_JEV_SHADOW_START_UTC` in `YYYY-MM-DDTHH:mm:ssZ` format to start a seven-day trial.
+Leave the start blank to disable it. Keep the timestamp fixed across deployments.
+Changing it starts a separate trial with a fresh budget. This is independent of the AIS relay.
+
+To add `google/gemini-decision-2` alongside Jev for the remainder of this trial,
+copy the exact Jev start value into `FRANCE_GEMINI_SHADOW_FOR_TRIAL_UTC`.
+A blank or mismatched value keeps Gemini off. Clear only this second variable to
+return to Jev alone. Never move the original start to enable Gemini. Both use
+the same OpenRouter credential, sanitized input and categories. Gemini's prompt
+explicitly includes newly reported serious violence even if it has ended.
+
+**Rollback.** If Gemini was ever enabled, run the report from a checkout that
+supports both models until the trial hash expires, even if you clear the Gemini
+setting or roll back the worker. An interruption can leave a Gemini result
+without a Jev result. The Jev-only CLI counts that row as a completed Jev
+comparison and can report a false disagreement. Rerun affected reports with
+the updated CLI while the hash still exists. No replay or migration is needed.
+
+After publication, the worker compares the classifier's inclusion and class with
+`typesafe/jev-1.14` via OpenRouter Decisions. Only eligible French-language reports
+from French feeds ingested during the trial and in the last two hours qualify.
+The input is the title (500 characters maximum) and up to 240 permitted snippet
+characters. The worker redacts personal addresses before clipping and hashing
+these fields and skips empty inputs or addresses that span both fields.
+Before each group of up to four reports, it reloads URL revocations. Revoked
+or expired reports and groups with failed or invalid revocation reads consume
+reservations without a model call. Revocation cannot recall requests already sent.
+This measures feed decisions before geolocation and merging.
+It cannot change pins, alerts, or freshness.
+
+Each run considers the newest 500 candidates and reserves up to 48 unseen inputs,
+with up to four concurrent requests per model, a four-second timeout per request
+and a shared 20-second model budget. Each new reservation permits one paid call
+per enabled model. Earlier Jev reservations are never replayed for Gemini.
+The trial stops at 4,000 reservations. Failed or interrupted requests consume a
+reservation to prevent duplicate charges. The private hash expires 24 hours after
+the trial ends. It contains no article text. Each field is the SHA-256 hex digest
+of `JSON.stringify([reportId, state])`, where state joins the nonempty input
+fields with a newline. A changed input can be evaluated again.
+
+With the same start timestamp and Upstash credentials, run
+`node scripts/report-france-jev-shadow.mjs` for agreement counts, errors, pending
+reservations, reported USD cost and successful request latency. Add
+`--disagreements` for individual hashes and decisions. Pending includes interrupted
+runs. Each paired result is saved as it arrives. Top-level `pending` counts
+reservations without a Jev result. `gemini.pending` counts Jev results still
+waiting for Gemini, excluding historical Jev-only rows. Missing costs and pending
+reservations make the reported total incomplete.
+Top-level metrics cover Jev across the trial. `gemini` reports its own costs,
+errors, latency and agreement with the rules. Sum both reported USD fields for
+combined spend. `paired` counts only rows where both models succeeded and
+compares them with each other and the rules on that same subset. The worker
+adds Gemini's result to the existing private row. The reader includes differences
+from either model in `--disagreements`. Review disagreements against independently
+labeled reports before judging accuracy.
+
+#### Other standalone crons
+
 | Service | Start command | Inferred cadence | Domain |
 |---|---|---|---|
 | seed-aaii-sentiment | `node scripts/seed-aaii-sentiment.mjs` | weekly (21d TTL) | AAII bull/bear investor sentiment survey |
@@ -1673,9 +1747,11 @@ fetch('https://backboard.railway.com/graphql/v2',{method:'POST',
 | seed-hs2-chokepoint-exposure | `node scripts/seed-hs2-chokepoint-exposure.mjs` | periodic (TTL-extended) | HS2 chokepoint trade-exposure (derived) |
 | seed-service-statuses | `node scripts/seed-service-statuses.mjs` | **planned — not provisioned** | Service-status warm-ping; primary seeder is the AIS relay loop |
 | seed-live-video-resolved | `node seed-live-video-resolved.mjs` | **`0 */6 * * *` (verified 2026-09-24)** (health budget 1080 min) | The video each catalog YouTube channel has live now, for the Live News and Live Webcams players (#8545); scripts-root service `11581ac4-24ea-4cfc-bf17-471e41305364` (Railpack, `rootDirectory` `scripts`), reads channel `/live` pages direct, and through `LIVE_VIDEO_PROXY_URL` or `PROXY_URL` only for a page the direct read could not answer |
+| seed-ioda-connectivity | `node seed-ioda-connectivity.mjs` | **`*/30 * * * *` (provisioned 2026-12-12, service `9e2f61e7-7bf9-4f7e-b110-df0635d7913f`)** (health budget 120 min) | IODA reachability band per watchlist country (`infra:ioda-connectivity:v1`), compared with Cloudflare Radar outages in the Internet Disruptions panel and returned by `get_infrastructure_status` (#12367); two batched raw-signal requests per run (the last day of active probing and BGP), plus six a day to refresh the saved 28-day medians in `infra:ioda-baseline:v1` (up to 20 countries each, the most IODA accepts for a 28-day window) |
+| seed-media-framing | `node seed-media-framing.mjs` | **`*/30 * * * *` (provisioned 2026-12-06, service `e4e23fc3-528c-4c6a-b8f1-f9751ea9169b`)** (health budget 120 min) | Framing labels (favorable, neutral, critical, hostile) for media perspective headlines (#11384), one `news:media-framing:v1:<ISO2>` key per subject country; at most 60 headline batches per run, with up to three OpenRouter requests per batch including fallbacks |
 | seed-no2-activity | `node seed-no2-activity.mjs` | **`20 6 * * *` (provisioned 2026-10-27, service `359e5bd7-4160-41d6-8792-f4aff20a3006`)** (health budget 4320 min) | Global Sentinel-5P TROPOMI tropospheric NO2 activity dataset: 199 regions (167 countries from the repository geometry plus 32 industrial clusters), each with a year-over-year direction against the same window in the prior three years; the China activity nowcast reads the four Chinese clusters as its atmosphere family (#9722). 199 CDSE Statistical API refresh requests per run plus up to 90 backfill chunks (about 6,200 requests and 600 PU a month steady state, 1,700 requests and 2,800 PU one-time backfill); needs `CDSE_CLIENT_ID`/`CDSE_CLIENT_SECRET` |
 | seed-imd-cyclone-marine | `node seed-imd-cyclone-marine.mjs` | **`*/15 * * * *` (verified 2026-09-05)** | Official IMD sea-area and coastal marine bulletins from public pages; scripts-root Nixpacks service `5f943d96-5f89-4817-941b-fdc36b71722e` |
-| seed-natural-events | `node seed-natural-events.mjs` | **`*/30 * * * *` (verified 2026-11-07, service `7119c932-05f5-4727-a54f-e4e2de2a907f`)** (health budget 120 min) | EONET, GDACS, NHC, HKO and western-Pacific cyclone events. Sole producer of `natural:events:v1` since 2026-11-07; it also ran as a seed-bundle-climate section until then |
+| seed-natural-events | `node seed-natural-events.mjs` | **`7,37 * * * *` (offset from `:00`/`:30` to avoid GDACS half-hour boundary congestion; service `7119c932-05f5-4727-a54f-e4e2de2a907f`)** (health budget 120 min) | EONET, GDACS, NHC, HKO and western-Pacific cyclone events. Sole producer of `natural:events:v1` since 2026-11-07; it also ran as a seed-bundle-climate section until then |
 | seed-notam-nms | `node seed-notam-nms.mjs` | **planned — not provisioned** (registry cron `*/5 * * * *`, health budget 20 min) | FAA NOTAM Management Service: one daily bulk load per classification, then delta pulls; writes `aviation:notam:airspace:v1` and the closures key `seed-aviation` merges. Needs `NOTAM_KEY`/`NOTAM_SECRET` for the production host; scripts-root Nixpacks once provisioned |
 
 The IMD seeder reads public bulletin pages. It needs no IMD account, API key,
@@ -1771,6 +1847,51 @@ too, so check the marker again after each run that publishes. To clear the soft
 state without waiting, set it once by hand with
 `SET seed-activated:comtrade:bilateral-hs4-ext 1` (no TTL), only after
 `comtrade:bilateral-hs4-ext:*` keys exist.
+
+`seed-ioda-connectivity` was created on 2026-12-12, once Georgia Tech
+Research Corporation granted commercial use and API/MCP redistribution of IODA
+data in writing (#12367). Its config copies `seed-media-framing`: Railpack,
+build command `echo skip`, `rootDirectory` `scripts`, restart `NEVER`,
+asia-southeast1-eqsg3a, 0.5 vCPU and 1 GB, cron `*/30 * * * *` and the
+registry's watch patterns. `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`
+and `NODE_OPTIONS` reference the shared variables, and `RAILPACK_NODE_VERSION`
+references `seed-comtrade-bilateral-hs4`. IODA needs no key or proxy. The
+script exists only once #12370 is on `main`, so connect the source (`main`,
+`source.checkSuites` `false`) after that merge, then publish with
+`npx -y @railway/cli@5.71.0 cron run --project 29419572-0b0d-437f-8e71-4fa68daf514f --environment production --service seed-ioda-connectivity --yes`.
+Each successful publish sets `seed-activated:infra:ioda-connectivity`, which
+moves the `iodaConnectivity` health check off the on-demand bridge; a marker
+write that still fails after a retry fails the run. A `seed_complete` log line
+with state `OK` confirms the publish.
+
+`seed-media-framing` was provisioned on 2026-12-06 after #11534 and #11541
+merged (#11384). Its config copies the scripts-root seeders: Railpack, build
+command `echo skip`, `rootDirectory` `scripts`, restart `NEVER`,
+asia-southeast1-eqsg3a, 0.5 vCPU and 1 GB, source `main` with
+`source.checkSuites` `false`, and the registry's watch patterns. Its cron is
+`*/30 * * * *`. `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`,
+`OPENROUTER_API_KEY`, `PROXY_URL` and `NODE_OPTIONS` reference the shared
+variables, and `RAILPACK_NODE_VERSION` references `seed-comtrade-bilateral-hs4`.
+A run sends at most 60 batches of 25 headlines. Each batch tries the paid
+`deepseek/deepseek-v4.1-flash` model first and falls through to the two free
+OpenRouter models only when the one before fails, so a run makes at most 180
+OpenRouter requests during an outage and about 60 otherwise. A label is
+stored per (URL, subject) pair. The 60-batch cap means coverage builds over
+several ticks, and some headlines can stay unlabeled for good. Candidate
+selection, batch order, relabelling and retention live in `labelFraming` and
+`keptLabels` in `scripts/seed-media-framing.mjs`: candidates cover the last
+96 hours, and a stored label lasts at most until its headline is 120 hours
+old. To publish before the next tick, run the deployed image on Railway:
+`npx -y @railway/cli@5.71.0 cron run --project 29419572-0b0d-437f-8e71-4fa68daf514f --environment production --service seed-media-framing --yes`.
+Each successful publish sets `seed-activated:news:media-framing`, which moves the
+`mediaFraming` health check off the on-demand bridge. A failed marker write
+does not fail the run: it logs `[media-framing] activation marker write failed`,
+and the next successful publish writes the marker again. Confirm the marker with
+`EXISTS seed-activated:news:media-framing`. A `seed_complete` log line with
+state `OK` confirms the publish. Then confirm labels with `get_media_perspective`:
+groups that have labels show a filled `method`, `model` and `promptVersion`.
+Early on, some groups can still be all `unlabeled`, which is expected while
+coverage builds.
 
 The bilateral HS4 cron uses `COMTRADE_API_KEYS` and a 480-request hard budget
 under the provider's 500-call daily quota (corrected in #7990). The authenticated route requests
@@ -1965,3 +2086,24 @@ logs for `UKMTO seed failed`, invalid-field errors and non-200 responses. Repeat
 failures or a stale retrieval time require investigation of the upstream contract.
 Stop the worker if it causes load or repeated access errors at the publisher.
 Last-good data must retain its original age during recovery.
+
+## Hormuz monitor
+
+`seed-hormuz-monitor.mjs` runs as a 30-minute member section inside
+`seed-bundle-relay-backup` (`*/30 * * * *`), using the shared
+`UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` variables. No source
+credential or proxy is required.
+
+The collector polls the documented CC BY 4.0 JSON endpoints on
+`https://hormuz.data-tracking.net` (with direct operator permission) once every
+30 minutes: Strait of Hormuz crossings, oil/gas/dry-cargo estimates, Fujairah
+bypass loadings, Gulf of Oman STS transfers, and Bab el-Mandeb transits. It
+intentionally omits `/api/sanctioned_vessels` (OpenSanctions CC BY-NC 4.0) and
+screens vessel names/IMOs against WorldMonitor's own `sanctions:entities:v1`
+index instead.
+
+On success it publishes `supply_chain:hormuz_monitor:v1` (24h TTL) and
+`seed-meta:supply_chain:hormuz_monitor`, then sets the permanent marker
+`seed-activated:supply-chain:hormuz-monitor`. The `hormuzMonitor` health probe
+stays pending before that marker and becomes strict (`maxStaleMin: 120`, `maxContentAgeMin: 360`) after it.
+Last-good data retains its original timestamp on upstream errors.

@@ -47,11 +47,31 @@ import { recordCreatedCheckoutSession } from "./checkoutSessionLog";
 // docs/solutions/security-issues/mcp-quota-credential-class-vs-plan-family-scoping-bypass.md.
 // The Convex runtime imports from `shared/` elsewhere (convex/apiKeys.ts,
 // convex/companyMonitoring/*), so there is no module-boundary reason to fork it.
-import { normalizeCheckoutAttributionSource as normalizeAttributionSource } from "../../shared/mcp-attribution";
+import { normalizeAgentClientSource } from "../../shared/agent-client-source";
+import { MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE, normalizeCheckoutAttributionSource as normalizeAttributionSource } from "../../shared/mcp-attribution";
 import { acquisitionCheckoutMetadata } from "../../shared/acquisition-source";
 import { activePromoFor } from "../../shared/promo-campaign";
 
 const ACTIVE_SUBSCRIPTION_EXISTS = "ACTIVE_SUBSCRIPTION_EXISTS";
+
+/**
+ * Payment methods a pass checkout offers. Dodo shows WeChat Pay only on
+ * one-time checkouts, which is why the pass exists, and the pass is the
+ * WeChat Pay option (owner decision 2026-12-04): card buyers use the
+ * subscription button. Dodo's docs recommend a card fallback; it is left out
+ * on purpose, and PASS_BILLING_CURRENCY keeps WeChat Pay available to every
+ * buyer. Mainland Alipay (`ali_pay`) is in the SDK enum but undocumented by
+ * Dodo; add it once they confirm it.
+ */
+export const PASS_PAYMENT_METHODS = ["we_chat_pay"] as const;
+/**
+ * Dodo offers WeChat Pay only for USD or CNY billing, so a pass buyer whose
+ * billing country would default to another currency (AED, HKD) would see no
+ * way to pay. Pinned to CNY: China pays the ¥199 country price, everyone else
+ * the converted list price (live probe 2026-12-04: US CN¥266.50, AE CN¥279.82
+ * with VAT, both under WeChat's ¥1,000 cap).
+ */
+export const PASS_BILLING_CURRENCY = "CNY" as const;
 const PAYMENT_IN_PROGRESS = "PAYMENT_IN_PROGRESS";
 
 const CHECKOUT_ADMISSION_LIMIT = 5;
@@ -195,6 +215,8 @@ interface CheckoutArgs {
   referralCode?: string;
   /** MCP paid-funnel attribution (#6716). Parallel to referralCode. */
   attributionSource?: string;
+  checkoutChannel?: "mcp";
+  mcpClientSource?: string;
   /** First-touch acquisition source from the browser; re-validated here. */
   acquisition?: unknown;
 }
@@ -236,6 +258,32 @@ function buildBlockedCheckoutResponse(
     blocked: true,
     ...buildBlockedCheckoutPayload(subscription),
   };
+}
+
+interface BlockingPaidEntitlementInfo {
+  planKey: string;
+  displayName: string;
+}
+
+function buildBlockedPaidEntitlementResponse(entitlement: BlockingPaidEntitlementInfo) {
+  return {
+    blocked: true,
+    code: ACTIVE_SUBSCRIPTION_EXISTS,
+    message: `This account already has active ${entitlement.displayName} access. A separate MCP Pro subscription is not needed.`,
+    subscription: null,
+    entitlementPlanKey: entitlement.planKey,
+    hasBillingPortal: false,
+  };
+}
+
+async function getCheckoutBlockingPaidEntitlement(
+  ctx: ActionCtx,
+  userId: string,
+): Promise<BlockingPaidEntitlementInfo | null> {
+  return await ctx.runQuery(
+    internal.payments.billing.getCheckoutBlockingPaidEntitlement,
+    { userId },
+  );
 }
 
 async function getCheckoutBlockingSubscription(
@@ -430,6 +478,7 @@ async function _createCheckoutSession(
   if (planKey) {
     metadata.wm_plan_key = planKey;
   }
+  const isPass = Boolean(planKey && PRODUCT_CATALOG[planKey]?.pass);
   if (args.referralCode) {
     // `affonso_referral` is the Dodo ↔ Affonso vendor-contracted metadata
     // key — Dodo forwards values on this exact key to Affonso's referral-
@@ -447,6 +496,21 @@ async function _createCheckoutSession(
     // from affonso_referral — never an affiliate code. Mirror read in
     // subscriptionHelpers on first subscription.active.
     metadata.wm_attribution = attributionSource;
+  }
+  if (args.checkoutChannel === "mcp" && attributionSource === MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE) {
+    const source = normalizeAgentClientSource(args.mcpClientSource);
+    if (source) {
+      metadata.wm_mcp_client = source;
+    } else {
+      // Attribution is optional. A lookup failure must not prevent payment.
+      const grant = await ctx.runQuery(internal.mcpProTokens.hasNonChatGptMcpGrant, {
+        userId: user.userId,
+        includeClientSource: true,
+      }).catch(() => null);
+      if (grant?.connectedClientSource) {
+        metadata.wm_mcp_connected_client = grant.connectedClientSource;
+      }
+    }
   }
   // First-touch channel (UTM, referrer host, landing page) so subscriptions
   // carry channel next to billing country. Only `wm_acq_*` keys, re-validated.
@@ -482,6 +546,9 @@ async function _createCheckoutSession(
           ...checkoutCustomerPrefill(loginEmail, user.name),
           ...(discountCode ? { discount_code: discountCode } : {}),
           ...(Object.keys(sessionMetadata).length > 0 ? { metadata: sessionMetadata } : {}),
+          ...(isPass
+            ? { allowed_payment_method_types: [...PASS_PAYMENT_METHODS], billing_currency: PASS_BILLING_CURRENCY }
+            : {}),
           // Country, plus state/ZIP only where tax needs them, instead of a
           // full street address.
           minimal_address: true,
@@ -549,6 +616,8 @@ async function _createCheckoutSession(
       userId: user.userId,
       productId: args.productId,
       ...(sessionId ? { sessionId } : {}),
+      ...(args.checkoutChannel ? { checkoutChannel: args.checkoutChannel } : {}),
+      ...(attributionSource ? { attributionSource } : {}),
       anonymous: anonymousClaimToken !== null,
     });
     return anonymousClaimToken
@@ -591,6 +660,7 @@ export const internalCreateCheckout = internalAction({
     attributionSource: v.optional(v.string()),
     /** Set only by the MCP edge relay; unlocks `offerChannel: "mcp"` plans. */
     checkoutChannel: v.optional(v.literal("mcp")),
+    mcpClientSource: v.optional(v.string()),
     acquisition: v.optional(acquisitionValidator),
     // "Start a new checkout anyway" — skips ONLY the pending-payment guard
     // (#4438). The subscription guard still applies.
@@ -601,23 +671,38 @@ export const internalCreateCheckout = internalAction({
       throw new ConvexError("userId is required");
     }
     requireCheckoutProduct(args.productId, args.checkoutChannel);
-    if (args.bypassPendingGuard) {
+    // Passes and MCP-only offers are bound to a signed-in account, and an
+    // anonymous buyer's claim moves subscriptions only.
+    const targetPlanKey = resolveProductToPlan(args.productId);
+    const isMcpOffer = Boolean(targetPlanKey && PRODUCT_CATALOG[targetPlanKey]?.offerChannel === "mcp");
+    if (targetPlanKey && (PRODUCT_CATALOG[targetPlanKey]?.pass || isMcpOffer) && ANON_ID_V4_REGEX.test(args.userId)) {
+      throw new ConvexError({
+        code: "INVALID_CHECKOUT_PRODUCT",
+        message: "Sign in to buy this product.",
+      });
+    }
+    const bypassPendingGuard = Boolean(args.bypassPendingGuard) && !isMcpOffer;
+    if (bypassPendingGuard) {
       // Audit trail: the user confirmed "start a new checkout anyway" past a
       // pending-payment block. Logged server-side so a future double-charge
       // investigation has the bypass record (#4438 review — the original
       // incident was undetected stacked payments).
       console.info(`[checkout] pending-payment guard bypassed user=${args.userId} product=${args.productId}`);
     }
-    // Both guards concurrently (no shared data); subscription block still wins,
-    // bypass skips the pending query (#4438 review).
-    const [blocking, pending] = await Promise.all([
+    const [blocking, blockingEntitlement, pending] = await Promise.all([
       getCheckoutBlockingSubscription(ctx, args.userId, args.productId),
-      args.bypassPendingGuard
+      isMcpOffer
+        ? getCheckoutBlockingPaidEntitlement(ctx, args.userId)
+        : Promise.resolve(null),
+      bypassPendingGuard
         ? Promise.resolve(null)
         : getCheckoutBlockingPendingPayment(ctx, args.userId, args.productId),
     ]);
     if (blocking) {
       return buildBlockedCheckoutResponse(blocking);
+    }
+    if (blockingEntitlement) {
+      return buildBlockedPaidEntitlementResponse(blockingEntitlement);
     }
     if (pending) {
       return buildPendingBlockedResponse(pending);
@@ -630,6 +715,8 @@ export const internalCreateCheckout = internalAction({
         discountCode: args.discountCode,
         referralCode: args.referralCode,
         attributionSource: args.attributionSource,
+        checkoutChannel: args.checkoutChannel,
+        mcpClientSource: args.mcpClientSource,
         acquisition: args.acquisition,
       },
       {

@@ -10,7 +10,7 @@ import feeds from '../scripts/shared/regional-energy-feeds.json' with { type: 'j
 import {
   QATARENERGY_PDF_URL, parseQatarFuel,
   ERB_INDEX_URL, discoverErbBuildUps, parseErbBuildUp,
-  npaMediaUrl, discoverNpaWorkbook, parseNpaExPumpRows, parseNpaIndicatorRows,
+  NPA_DOCUMENTS_URL, discoverNpaWorkbook, parseNpaExPumpRows,
   SONABHY_PAGE_URL, discoverSonabhyState, discoverSonabhyApi, parseSonabhyTariffs,
   ZERA_HOME_URL, parseZeraPrices,
   DOE_NCR_PAGE_URL, discoverDoeNcrPdfs, parseDoeNcrPrices,
@@ -35,24 +35,16 @@ const assertUnique = points => {
   const keys = points.map(p => `${p.metric}|${p.area}|${p.period}`);
   assert.equal(new Set(keys).size, keys.length, 'duplicate metric|area|period');
 };
-// ExcelJS reads date cells as Date objects; the fixtures store them as { date }.
+// SheetJS reads date cells as Date objects; the fixtures store them as { date }.
 const sheetRows = name => json(name).rows.map(row => row.map(v => (v && typeof v === 'object' && v.date ? new Date(v.date) : v)));
 // Each sheet is [name, rows]; the first argument's sheet comes first in the file.
-// Excel writes xl/workbook.xml before the sheet parts and the ExcelJS stream
-// reader depends on that order; the ExcelJS writer puts the sheets first, so
-// the archive is rewritten in Excel's order.
 async function workbook(...sheets) {
-  const { default: ExcelJS } = await import('exceljs');
-  const { unzipSync, zipSync } = await import('fflate');
-  const book = new ExcelJS.Workbook();
+  const XLSX = await import('@e965/xlsx');
+  const book = XLSX.utils.book_new();
   for (const [name, rows] of sheets) {
-    const sheet = book.addWorksheet(name);
-    rows.forEach(row => sheet.addRow(row));
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows, { UTC: true }), name);
   }
-  const entries = unzipSync(new Uint8Array(await book.xlsx.writeBuffer()));
-  const first = name => (/^\[Content_Types\]\.xml$|^_rels\/|^xl\/_rels\/|^xl\/workbook\.xml$|sharedStrings|styles/.test(name) ? 0 : 1);
-  const ordered = Object.fromEntries(Object.keys(entries).sort((a, b) => first(a) - first(b)).map(name => [name, entries[name]]));
-  return Buffer.from(zipSync(ordered));
+  return Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx', UTC: true }));
 }
 const captured = name => [json(name).sheet, sheetRows(name)];
 // Serves fixture responses by URL and records each request.
@@ -150,6 +142,27 @@ describe('Zambia ERB pump price build-up', () => {
     assert.throws(() => discoverErbBuildUps([{ ...posts[0], content: { rendered: posts[0].content.rendered.replace(/www\.erb\.org\.zm/g, 'evil.example') } }]), /Unapproved/);
   });
 
+  it('reads a release whose build-up heading carries no month', () => {
+    // December 2026 dropped the month from "PUMP PRICE BUILD UP"; the month
+    // survives only in "DECEMBER 2026 PRICE ADJUSTMENT".
+    const items = json('erb-items-2026-12.json');
+    assert.ok(!items.some(i => /^\w+ 20\d{2} PUMP PRICE BUILD UP$/i.test(i.text.trim())));
+    const points = parseErbBuildUp(items, '2026-12-01');
+    assertUnique(points);
+    assert.equal(points.length, 6);
+    assert.equal(value(points, 'fuel.retail_price', '2026-12-01', 'Petrol'), 34.63029);
+    assert.equal(value(points, 'fuel.retail_price', '2026-12-01', 'Diesel'), 38.17996);
+    assert.equal(value(points, 'fuel.retail_price', '2026-12-01', 'Kerosene'), 33.94474);
+    assert.equal(value(points, 'fuel.wholesale_price', '2026-12-01', 'Petrol'), 21.53567);
+    assert.throws(() => parseErbBuildUp(items, '2026-11-01'), /does not match its release/);
+    // A dated heading that disagrees with another dated heading is rejected,
+    // not resolved by whichever the parser happens to read first.
+    const conflicting = [...items, { ...items[0], text: 'NOVEMBER 2026 PUMP PRICE BUILD UP' }];
+    assert.throws(() => parseErbBuildUp(conflicting, '2026-12-01'), /does not match its release/);
+    const undated = items.filter(i => !/PRICE ADJUSTMENT$/.test(i.text.trim()));
+    assert.throws(() => parseErbBuildUp(undated, '2026-12-01'), /does not match its release/);
+  });
+
   it('serves October until November starts in Lusaka', async () => {
     const routes = { [ERB_INDEX_URL]: posts, [novemberUrl]: 'pdf', [octoberUrl]: 'pdf' };
     const october = json('erb-items-2026-11.json').map(i => ({ ...i, text: i.text.replace(/NOVEMBER/g, 'OCTOBER') }));
@@ -164,31 +177,47 @@ describe('Zambia ERB pump price build-up', () => {
   });
 });
 
-describe('Ghana NPA ex-pump prices and price indicators', () => {
+describe('Ghana NPA ex-pump prices', () => {
   it('tolerates the publication gaps NPA has actually shown', () => {
-    // From npa.gov.gh/wp-json/wp/v2/media, read 2026-11-03: the workbook
-    // as of 2026-08-12 was the newest until 2026-09-24, and the one as of
-    // 2026-10-16 was still the newest on 2026-11-03. A threshold that alarms
+    // From the old npa.gov.gh/wp-json/wp/v2/media index, read 2026-11-03: the
+    // workbook as of 2026-08-12 was the newest until 2026-09-24, and the one as
+    // of 2026-10-16 was still the newest on 2026-11-03. A threshold that alarms
     // inside those gaps reports NPA's cadence, not a broken seeder.
     const longestObservedGapMin = (Date.parse('2026-09-24') - Date.parse('2026-08-12')) / 60_000;
     assert.ok(feed('npa').maxContentAgeMin > longestObservedGapMin,
       `maxContentAgeMin ${feed('npa').maxContentAgeMin} must exceed the observed ${longestObservedGapMin}-minute gap`);
   });
 
-  it('picks the newest "as of" workbook of each kind', () => {
-    const listing = discoverNpaWorkbook(json('npa-media-expump.json'), 'expump');
-    assert.equal(listing.day, '2026-10-16');
-    assert.equal(listing.url, 'https://npa.gov.gh/wp-content/uploads/2026/10/Ex-Pump-Prices-of-OMCs-and-LPGMCs-as-of-16th-October-2026.xlsx');
-    const indicators = discoverNpaWorkbook(json('npa-media-indicators.json'), 'indicators');
-    assert.equal(indicators.day, '2026-10-20');
-    // A re-upload of an older day never outranks the newest day.
-    const media = json('npa-media-indicators.json');
-    const reupload = { ...media[1], date_gmt: '2026-12-01T00:00:00', title: { rendered: 'Petroleum Price Indicators (As of 19th October, 2026)(1)' } };
-    assert.equal(discoverNpaWorkbook([reupload, ...media], 'indicators').day, '2026-10-20');
-    assert.throws(() => discoverNpaWorkbook(media.map(m => ({ ...m, mime_type: 'application/pdf' })), 'indicators'), /Missing NPA indicators workbook/);
+  it('asks the documents portal for ex-pump workbooks, newest uploads first', () => {
+    const url = new URL(NPA_DOCUMENTS_URL);
+    assert.equal(url.origin + url.pathname, 'https://npa.gov.gh/api/industry-data/documents');
+    assert.equal(url.searchParams.get('category'), 'Ex-Pump Prices');
+    assert.equal(url.searchParams.get('fileType'), 'xlsx');
+    assert.ok(Number(url.searchParams.get('pageSize')) >= 20);
   });
 
-  it('reads the listing summary rows and the FOB indicators in effect', () => {
+  it('picks the newest "as of" workbook from the documents portal', () => {
+    // npa-documents-expump.json: the portal's first page on 2026-12-19. Its
+    // order is upload order, so "as of" days are not sorted.
+    const docs = json('npa-documents-expump.json');
+    const listing = discoverNpaWorkbook(docs);
+    assert.equal(listing.day, '2026-09-28');
+    assert.equal(listing.url, 'https://npa.gov.gh/api/file/files/e5e2be53-4925-4ed8-8672-37715bab1038?r=1');
+    // A later re-upload of an older day never outranks the newest day.
+    const reupload = { ...docs.documents[2], title: 'Ex Pump Prices of OMCs and LPGMCs as of 24th September 2026 revised', publishedAt: '2026-12-01T00:00:00.000Z' };
+    assert.equal(discoverNpaWorkbook({ documents: [reupload, ...docs.documents] }).day, '2026-09-28');
+    // A re-upload of the newest day wins over the first upload of that day.
+    const fix = { ...docs.documents[0], fileUrl: '/api/file/files/fixed?r=1', publishedAt: '2026-12-01T00:00:00.000Z' };
+    assert.equal(discoverNpaWorkbook({ documents: [fix, ...docs.documents] }).url, 'https://npa.gov.gh/api/file/files/fixed?r=1');
+    // Computation templates share the category and are not listings.
+    const template = { ...docs.documents[0], title: 'Ex Pump Prices Computation Template Effective 16th December 2026' };
+    assert.equal(discoverNpaWorkbook({ documents: [template, ...docs.documents] }).day, '2026-09-28');
+    assert.throws(() => discoverNpaWorkbook({ documents: docs.documents.map(d => ({ ...d, mimeType: 'application/pdf' })) }), /Missing NPA ex-pump workbook/);
+    assert.throws(() => discoverNpaWorkbook({ documents: [{ ...docs.documents[0], fileUrl: 'https://evil.example/x.xlsx' }] }), /Unapproved|Missing NPA/);
+    assert.throws(() => discoverNpaWorkbook({ success: false }), /Invalid NPA documents index/);
+  });
+
+  it('reads the listing summary rows', () => {
     const listing = parseNpaExPumpRows(sheetRows('npa-expump-2026-10-16.json'));
     assertUnique(listing);
     assert.equal(listing.length, 6 * 3);
@@ -203,48 +232,66 @@ describe('Ghana NPA ex-pump prices and price indicators', () => {
     assert.throws(() => parseNpaExPumpRows(rows.filter(row => !/^Average/.test(String(row[2])))), /Missing NPA price summary rows/);
     assert.throws(() => parseNpaExPumpRows(rows.filter(row => !Number.isInteger(row[1]) || row[1] <= 10)), /listing is incomplete/);
     assert.throws(() => parseNpaExPumpRows(rows.map(row => row.map(v => (v === 'DIESEL (GHS/Lt)' ? 'DIESEL (GHS/gal)' : v)))), /Changed NPA ex-pump header/);
-
-    const indicators = parseNpaIndicatorRows(sheetRows('npa-indicators-2026-10-20.json'));
-    assertUnique(indicators);
-    assert.equal(indicators.length, 6);
-    // The PBU in effect from 16 October, not the estimate for 1 November.
-    assert.equal(value(indicators, 'fuel.fob_price', '2026-10-16', 'Crude Oil'), 126.73);
-    assert.equal(value(indicators, 'fuel.fob_price', '2026-10-16', 'Diesel'), 1414.78);
-    assert.equal(indicators.find(p => p.area === 'Crude Oil').unit, 'USD/bbl');
-    assert.ok(!indicators.some(p => /FX|USD\/GHS/.test(p.area)));
-    assert.throws(() => parseNpaIndicatorRows(sheetRows('npa-indicators-2026-10-20.json').filter(row => row[1] !== 'LPG (USD/MT)')), /Missing NPA indicator rows/);
   });
 
   // The 15 October sheet: same layout, an earlier title and a different diesel average.
   const older = () => ['Ex-Pump Prices 15th Oct 2026', sheetRows('npa-expump-2026-10-16.json').map(row => row.map(v => (
     v === 'EX-PUMP PRICES OF OMCs/LPGMCs AS OF 16th October 2026' ? 'EX-PUMP PRICES OF OMCs/LPGMCs AS OF 15th October 2026' : v === 18.403636046511632 ? 18.25 : v))) ];
+  // A portal entry shaped like the captured ones, for a given "as of" day.
+  const entry = (title, fileId) => ({ ...json('npa-documents-expump.json').documents[0], title, fileUrl: `/api/file/files/${fileId}?r=1`, publishedAt: '2026-10-17T09:00:00.000Z' });
+  const listingUrl = 'https://npa.gov.gh/api/file/files/oct16?r=1';
+  const index = (...docs) => ({ ...json('npa-documents-expump.json'), documents: [...docs, ...json('npa-documents-expump.json').documents] });
+  // Production held this on 2026-12-19: retail prices as of 16 October and the
+  // FOB indicators of 1 November that the old site still published.
+  const saved = {
+    observations: [
+      { metric: 'fuel.retail_price', period: '2026-10-16', area: 'Diesel; average of OMCs' },
+      { metric: 'fuel.fob_price', period: '2026-11-01', area: 'Diesel' },
+    ],
+  };
 
-  it('streams the newest listing sheet and loads the indicator sheet by name', async () => {
-    const listingUrl = 'https://npa.gov.gh/wp-content/uploads/2026/10/Ex-Pump-Prices-of-OMCs-and-LPGMCs-as-of-16th-October-2026.xlsx';
-    const indicatorsUrl = 'https://npa.gov.gh/wp-content/uploads/2026/10/Petroleum-Price-Indicators-As-of-20th-October-2026.xlsx';
+  it('streams the newest listing sheet and publishes only ex-pump prices', async () => {
     const { fetchFn, calls } = server({
-      [npaMediaUrl('Ex-Pump Prices of OMCs')]: json('npa-media-expump.json'),
-      [npaMediaUrl('Petroleum Price Indicators')]: json('npa-media-indicators.json'),
+      [NPA_DOCUMENTS_URL]: index(entry('Ex Pump Prices of OMCs and LPGMCs as of 16th October 2026', 'oct16')),
       // The real workbook keeps one sheet per day, newest first; the older day here has different prices.
       [listingUrl]: await workbook(captured('npa-expump-2026-10-16.json'), older()),
-      [indicatorsUrl]: await workbook(captured('npa-indicators-2026-10-20.json')),
     });
-    const data = await fetchRegionalEnergyFeed('npa', { fetchFn, nowMs: Date.parse('2026-11-02T12:00:00Z') });
-    assert.equal(calls.length, 4);
+    const data = await fetchRegionalEnergyFeed('npa', { fetchFn, nowMs: Date.parse('2026-11-02T12:00:00Z'), readSnapshot: async () => saved });
+    assert.equal(calls.length, 2);
     assert.equal(data.observations.find(p => p.area === 'Diesel; average of OMCs').value, 18.4036, 'the newest sheet, not the older one');
-    assert.equal(data.observations.length, 18 + 6);
-    // The listing day and the PBU's effective day both fall on 16 October.
+    assert.equal(data.observations.length, 18);
+    assert.ok(data.observations.every(p => p.metric.startsWith('fuel.retail_price')));
     assert.equal(data.observedAt, '2026-10-16T00:00:00.000Z');
-    assert.equal(data.observations.find(p => p.metric === 'fuel.fob_price' && p.area === 'Petrol').period, '2026-10-16');
 
     // A workbook whose first sheet is an older day than its upload is named for is refused.
     const stale = server({
-      [npaMediaUrl('Ex-Pump Prices of OMCs')]: json('npa-media-expump.json'),
-      [npaMediaUrl('Petroleum Price Indicators')]: json('npa-media-indicators.json'),
+      [NPA_DOCUMENTS_URL]: index(entry('Ex Pump Prices of OMCs and LPGMCs as of 16th October 2026', 'oct16')),
       [listingUrl]: await workbook(older(), captured('npa-expump-2026-10-16.json')),
-      [indicatorsUrl]: await workbook(captured('npa-indicators-2026-10-20.json')),
     });
-    await assert.rejects(fetchRegionalEnergyFeed('npa', { fetchFn: stale.fetchFn, nowMs: Date.parse('2026-11-02T12:00:00Z') }), /does not match its upload day/);
+    await assert.rejects(fetchRegionalEnergyFeed('npa', { fetchFn: stale.fetchFn, nowMs: Date.parse('2026-11-02T12:00:00Z'), readSnapshot: async () => null }), /does not match its upload day/);
+  });
+
+  it('never replaces newer saved prices with an older listing', async () => {
+    // The portal's newest listing (15 October here; 28 September in
+    // production) is older than the 16 October prices already saved.
+    const { fetchFn } = server({
+      [NPA_DOCUMENTS_URL]: index(entry('Ex Pump Prices of OMCs and LPGMCs as of 15th October 2026', 'oct15')),
+      'https://npa.gov.gh/api/file/files/oct15?r=1': await workbook(older()),
+    });
+    await assert.rejects(fetchRegionalEnergyFeed('npa', { fetchFn, nowMs: Date.parse('2026-11-02T12:00:00Z'), readSnapshot: async () => saved }), /NPA listing regresses/);
+    // With nothing saved the same listing publishes.
+    const empty = server({
+      [NPA_DOCUMENTS_URL]: index(entry('Ex Pump Prices of OMCs and LPGMCs as of 15th October 2026', 'oct15')),
+      'https://npa.gov.gh/api/file/files/oct15?r=1': await workbook(older()),
+    });
+    const data = await fetchRegionalEnergyFeed('npa', { fetchFn: empty.fetchFn, nowMs: Date.parse('2026-11-02T12:00:00Z'), readSnapshot: async () => null });
+    assert.equal(data.observedAt, '2026-10-15T00:00:00.000Z');
+    // A failed snapshot read is not treated as an empty one.
+    const failing = server({
+      [NPA_DOCUMENTS_URL]: index(entry('Ex Pump Prices of OMCs and LPGMCs as of 15th October 2026', 'oct15')),
+      'https://npa.gov.gh/api/file/files/oct15?r=1': await workbook(older()),
+    });
+    await assert.rejects(fetchRegionalEnergyFeed('npa', { fetchFn: failing.fetchFn, nowMs: Date.parse('2026-11-02T12:00:00Z'), readSnapshot: async () => { throw new Error('Redis snapshot read failed: HTTP 503'); } }), /HTTP 503/);
   });
 });
 
@@ -291,6 +338,14 @@ describe('Zimbabwe ZERA energy prices', () => {
       assert.notEqual(withAttribute, html);
       assert.deepEqual(parseZeraPrices(withAttribute), parseZeraPrices(quoted), 'an attribute after the class');
     }
+  });
+
+  it('accepts lowercase "As of:" date labels as served on 2026-12-11', () => {
+    const html = fixture('zera-home.html').replace(/As Of: 09-10-2026/g, 'As of: 11-12-2026');
+    const points = parseZeraPrices(html);
+    assertUnique(points);
+    assert.equal(points.length, 8);
+    assert.ok(points.every(p => p.period === '2026-12-11'));
   });
 
   it('reads the USD and ZWG price of each product from the homepage widget', async () => {

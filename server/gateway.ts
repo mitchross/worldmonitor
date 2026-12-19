@@ -1,4 +1,5 @@
-import { consumeSubRequestAdmission } from './_shared/sub-request-admission';
+import { bindIncidentAccess } from './_shared/incident-access';
+import { bindAdmittedCallerIpKey, consumeSubRequestAdmission } from './_shared/sub-request-admission';
 import { bindCountryHistoryAccess, countryHistoryDays } from './_shared/country-history-access';
 import { hasCurrentEntitlementCoverage } from './_shared/entitlement-coverage';
 /**
@@ -38,6 +39,7 @@ import {
 import {
   drainResponseHeaders,
   drainRetryableResponse,
+  drainLlmProviderAccepted,
   drainSuccessStatusOverride,
   drainUnservedLlmResponse,
 } from './_shared/response-headers';
@@ -64,7 +66,7 @@ import {
   type CachedEntitlements,
 } from './_shared/entitlement-check';
 import { EMBED_KEY_RPC_PATHS } from '../shared/embed-panels';
-import { hasEmbedAccess } from '../shared/embed-access';
+import { EMBED_PARENT_ORIGIN_HEADER, hasEmbedAccess, isEmbedOriginAllowed } from '../shared/embed-access';
 import { checkProMcpAccess } from './_shared/pro-mcp-gate';
 import { resolveClerkSession, sessionVerificationUnavailableResponse } from './_shared/auth-session';
 import {
@@ -307,6 +309,7 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/infrastructure/v1/list-service-statuses': 'slow',
   '/api/seismology/v1/list-earthquakes': 'fast',
   '/api/infrastructure/v1/list-internet-outages': 'slow',
+  '/api/infrastructure/v1/list-internet-connectivity': 'slow',
   '/api/infrastructure/v1/list-internet-ddos-attacks': 'slow',
   '/api/infrastructure/v1/list-internet-traffic-anomalies': 'slow',
   '/api/forecast/v1/get-forecast-scorecard': 'fast',
@@ -346,6 +349,7 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/supply-chain/v1/list-fuel-shortages': 'medium',
   '/api/supply-chain/v1/get-fuel-shortage-detail': 'medium',
   '/api/supply-chain/v1/list-energy-disruptions': 'medium',
+  '/api/supply-chain/v1/get-hormuz-monitor': 'fast',
   '/api/economic/v1/get-fred-series': 'static',
   '/api/economic/v1/get-bls-series': 'daily',
   '/api/economic/v1/get-energy-prices': 'static',
@@ -455,6 +459,9 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/news/v1/list-country-headlines': 'fast',
   '/api/news/v1/list-media-perspective': 'fast',
   '/api/news/v1/list-news-pool': 'fast',
+  '/api/incidents/v1/list-incidents': 'no-store',
+  '/api/incidents/v1/list-incident-changes': 'no-store',
+  '/api/incidents/v1/get-incident-coverage': 'fast',
   // Account-private: one user's delivered alerts must never enter a shared cache.
   '/api/news/v1/list-sent-alerts': 'no-store',
   // #9796: cached feed rows for a panel's enabled sources below the category cap.
@@ -479,6 +486,7 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/intelligence/v1/list-gps-interference': 'slow',
   '/api/intelligence/v1/list-cross-source-signals': 'medium',
   '/api/intelligence/v1/list-oref-alerts': 'fast',
+  '/api/intelligence/v1/list-ukraine-alerts': 'no-store',
   '/api/intelligence/v1/list-telegram-feed': 'fast',
   '/api/intelligence/v1/list-x-feed': 'fast',
   '/api/intelligence/v1/get-company-enrichment': 'slow',
@@ -556,7 +564,8 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/health/v1/list-air-quality-alerts': 'fast',
   '/api/intelligence/v1/get-social-velocity': 'fast',
   '/api/intelligence/v1/get-country-energy-profile': 'slow',
-  '/api/intelligence/v1/compute-energy-shock': 'fast',
+  // Premium-gated; the gateway serves it as 'slow-browser' regardless.
+  '/api/intelligence/v1/compute-energy-shock': 'slow-browser',
   '/api/intelligence/v1/get-country-port-activity': 'slow',
   // NOTE: get-regional-snapshot is premium-gated via PREMIUM_RPC_PATHS; the
   // gateway short-circuits to 'slow-browser' before consulting this map. The
@@ -600,6 +609,12 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/company-monitoring/v1/list-company-event-changes': 'no-store',
   '/api/company-monitoring/v1/list-company-event-impacts': 'no-store',
   '/api/company-monitoring/v1/list-monitored-companies': 'no-store',
+
+  '/api/investigations/v1/list-investigations': 'fast',
+  '/api/investigations/v1/get-investigation': 'fast',
+  '/api/investigations/v1/list-zero-day-sensors': 'fast',
+  '/api/investigations/v1/get-sensor-health': 'fast',
+  '/api/investigations/v1/get-investigation-user-state': 'no-store',
 };
 
 import { PREMIUM_RPC_PATHS } from '../src/shared/premium-paths';
@@ -625,6 +640,10 @@ import { PREMIUM_RPC_PATHS } from '../src/shared/premium-paths';
  */
 export const ACCOUNT_PRIVATE_RPC_PATHS = new Set<string>([
   '/api/news/v1/list-sent-alerts',
+  '/api/investigations/v1/subscribe-investigation-tripwire',
+  '/api/investigations/v1/vote-investigation',
+  '/api/investigations/v1/pin-investigation',
+  '/api/investigations/v1/get-investigation-user-state',
 ]);
 const ACCOUNT_PRIVATE_SESSION_ERROR = 'Sign in to read account data; an API key cannot select the account';
 
@@ -648,7 +667,8 @@ export const PUBLIC_NO_AUTH_RPC_PATHS = new Set<string>([
   // #9093 "Report an error": readers report without an account by design. The
   // gates are the handler's honeypot and validation, a fail-closed per-IP
   // endpoint limit (server/_shared/rate-limit.ts), and a bounded review queue
-  // that refuses rather than evicts. Reports are never applied automatically.
+  // that refuses rather than evicts, with a per-network share cap so one /48
+  // or /24 cannot fill it. Reports are never applied automatically.
   '/api/news/v1/submit-error-report',
   // #8721 agent feedback: agents without a key are the reporters we most want
   // (threat model Decision 1), so REST callers are always anonymous. Gates:
@@ -675,6 +695,15 @@ export const PUBLIC_NO_AUTH_RPC_PATHS = new Set<string>([
   // RSS caches the digest already writes (no publisher fetch). Free like
   // /verify; bounded by a per-IP limit and the 'fast' CDN tier.
   '/api/news/v1/search-claim-headlines',
+  // #11763 /verify physical verification: public like /verify alongside
+  // search-claim-headlines and search-fact-checks; bounded by fail-closed
+  // per-IP rate limits, per-sensor timeouts, and no-store when degraded.
+  '/api/news/v1/verify-claim-physical',
+  // Living investigations read-only public index, detail, and sanitized sensor telemetry.
+  '/api/investigations/v1/list-investigations',
+  '/api/investigations/v1/get-investigation',
+  '/api/investigations/v1/list-zero-day-sensors',
+  '/api/investigations/v1/get-sensor-health',
 ]);
 
 // Cacheable, non-premium RPC endpoints the Railway relay periodically warm-pings
@@ -821,6 +850,34 @@ function applyPostToGetCompatFields(searchParams: URLSearchParams, fields: PostT
       searchParams.append(field.name, value);
     }
   }
+}
+
+// The REST API spells the country query parameter `countryCode` on some routes
+// and `country_code` on others (#12657). Each generated route reads only its
+// own spelling, so a caller using the other one got a 400 on camelCase routes
+// and a silent empty 200 on snake_case routes. When only one spelling is
+// present, copy it to the other; a route reads whichever one it declares. When
+// both are present the request is left alone, so the documented one wins.
+const COUNTRY_CODE_QUERY_ALIASES = ['countryCode', 'country_code'] as const;
+
+// Applied only to the request handed to the route handler, after rate limits,
+// sub-request admission and idempotency have read the caller's own URL: a
+// prepaid batch admission is bound to the exact query the caller sent.
+export function withCountryCodeQueryAlias(request: Request): Request {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return request;
+  const url = new URL(request.url);
+  if (!mirrorCountryCodeQueryAlias(url)) return request;
+  return new Request(url.toString(), { method: request.method, headers: request.headers, signal: request.signal });
+}
+
+export function mirrorCountryCodeQueryAlias(url: URL): boolean {
+  const [camel, snake] = COUNTRY_CODE_QUERY_ALIASES;
+  const hasCamel = url.searchParams.has(camel);
+  const hasSnake = url.searchParams.has(snake);
+  if (hasCamel === hasSnake) return false;
+  const [from, to] = hasCamel ? [camel, snake] : [snake, camel];
+  url.searchParams.set(to, url.searchParams.get(from) ?? '');
+  return true;
 }
 
 function postToGetCompatErrorBody(parsed: Exclude<PostToGetCompatParse, { status: 'ok' }>): Record<string, unknown> {
@@ -1879,6 +1936,21 @@ export function createDomainGateway(
       const { validateEmbedKey } = await import('./_shared/embed-key');
       try {
         const embedKeyResult = await validateEmbedKey(wmKey);
+        if (
+          embedKeyResult &&
+          !isEmbedOriginAllowed(
+            embedKeyResult.allowedOrigins,
+            request.headers.get(EMBED_PARENT_ORIGIN_HEADER)?.trim() || null,
+          )
+        ) {
+          // Terminal, like the session and entitlement endpoints: the key is
+          // real but this embedding site is not one its owner declared.
+          emitRequest(403, 'auth_403', null);
+          return new Response(JSON.stringify({ error: 'origin_not_allowed' }), {
+            status: 403,
+            headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders },
+          });
+        }
         if (embedKeyResult) {
           const embedEntitlement = await getEntitlements(embedKeyResult.userId);
           const embedCovered = hasEmbedAccess(embedEntitlement, Date.now());
@@ -2363,7 +2435,7 @@ export function createDomainGateway(
     const subRequestAdmission = await consumeSubRequestAdmission(request, rateLimitPrincipalUserId
       ? formatTrustedRateLimitPrincipal(rateLimitPrincipalUserId, isUserApiKey ? 'api_key' : 'session')
       : null);
-    if (subRequestAdmission === 'unavailable') {
+    if (subRequestAdmission.status === 'unavailable') {
       const response = new Response(JSON.stringify({ error: 'Rate-limit service temporarily unavailable' }), {
         status: 503,
         headers: {
@@ -2376,10 +2448,15 @@ export function createDomainGateway(
       emitRequest(503, 'rate_limit_degraded', null);
       return response;
     }
-    const isServerSubRequest = subRequestAdmission === 'admitted';
-    // Google searches need their tighter upstream budget even after MCP admission.
-    if (!isServerSubRequest && internalMcpVerified && (pathname === '/api/aviation/v1/search-google-flights'
-      || pathname === '/api/aviation/v1/search-google-dates')) {
+    const isServerSubRequest = subRequestAdmission.status === 'admitted';
+    // Google searches and Living Investigations write RPCs keep their tighter
+    // per-endpoint budget even after verified MCP admission.
+    const enforceMcpEndpointLimit = pathname === '/api/aviation/v1/search-google-flights'
+      || pathname === '/api/aviation/v1/search-google-dates'
+      || pathname === '/api/investigations/v1/subscribe-investigation-tripwire'
+      || pathname === '/api/investigations/v1/pin-investigation'
+      || pathname === '/api/investigations/v1/vote-investigation';
+    if (!isServerSubRequest && internalMcpVerified && enforceMcpEndpointLimit) {
       const endpointRlResponse = await checkEndpointRateLimit(request, pathname, corsHeaders, {
         principalUserId: request.headers.get(TRUSTED_USER_ID_HEADER)!,
         principalScope: 'session',
@@ -2668,8 +2745,11 @@ export function createDomainGateway(
         const rateLimitCheck = checkRateLimit(request, corsHeaders, rateLimitOptions);
         // All remaining pre-handler gates must be inactive before speculating.
         // A caller already denied in this window waits, so its handler never
-        // runs: repeat 429s cost no handler Redis reads.
+        // runs: repeat 429s cost no handler Redis reads. Unauthenticated
+        // public=1 cache misses also wait for checkRateLimit so cache-busting
+        // probes cannot execute handler Redis reads ahead of rate-limit enforcement.
         if (GLOBAL_RATE_LIMIT_OVERLAP_PATHS.has(pathname) && request.method === 'GET' && !denialKnown
+          && !isPublicNoAuthRpc
           && !pendingPostToGetCompatError && !requiresDirectLlmQuota && !hasIdempotencyKey && !isCountryHistoryRpc) {
           pendingGlobalRateLimit = rateLimitCheck;
           void pendingGlobalRateLimit.catch(() => {});
@@ -2838,13 +2918,29 @@ export function createDomainGateway(
     // it, since raw credential headers are unvalidated at that point. Absent
     // a resolved principal the marker stays unset and handlers fall back to
     // the caller's IP, matching this gateway's own attribution.
+    const aliasedRequest = withCountryCodeQueryAlias(request);
     const requestForHandler = rateLimitPrincipalUserId
       ? withTrustedRateLimitPrincipal(
-          request,
+          aliasedRequest,
           rateLimitPrincipalUserId,
           isUserApiKey ? 'api_key' : 'session',
         )
-      : request;
+      : aliasedRequest;
+    if (subRequestAdmission.status === 'admitted' && subRequestAdmission.callerIpKey) {
+      bindAdmittedCallerIpKey(requestForHandler, subRequestAdmission.callerIpKey);
+    }
+    if (pathname.startsWith('/api/incidents/v1/')) {
+      const principal = rateLimitPrincipalUserId ?? sessionUserId;
+      const tier = isEnterpriseAuth ? 3 : usage.tier ?? (principal && isTierGated ? 1 : 0);
+      if (principal || isEnterpriseAuth) {
+        const principalScope = isEnterpriseAuth ? `enterprise:${hashKeySync(enterpriseCredential)}` : `user:${principal}`;
+        bindIncidentAccess(requestForHandler, {
+          tier,
+          commercialRedistributionAllowed: isEnterpriseAuth || tier >= 2,
+          principalScope,
+        });
+      }
+    }
     if (isCountryHistoryRpc) {
       const userId = sessionUserId ?? usage.sessionUserId;
       const ent = !isEnterpriseAuth && userId ? (userKeyEntitlement ?? quotaEntitlements ?? await getEntitlements(userId)) : null;
@@ -2919,10 +3015,19 @@ export function createDomainGateway(
     // handler threw (500 above), returned any 4xx/5xx, reported a retryable
     // error inside a 200 envelope, or degraded to an empty LLM result and
     // said so via markUnservedLlmResponse. A delivered answer, cached or
-    // partial, stays charged. Drained unconditionally so a marker set on a
-    // request that carried no reservation cannot leak into a later decision.
+    // partial, stays charged. So does any request whose prompt a provider
+    // accepted (markLlmProviderAccepted): the provider billed it, and
+    // refunding a reply the handler then rejected let a caller replay such
+    // replies past the daily cap. Settling it here also drops the pending
+    // entry, so a body that later fails to stream does not refund it either.
+    // Both markers are drained unconditionally so one set on a request that
+    // carried no reservation cannot leak into a later decision.
     const unservedLlmResponse = drainUnservedLlmResponse(requestForHandler);
-    if (directLlmRollback && (response.status >= 400 || retryableResponse || unservedLlmResponse)) {
+    const llmProviderAccepted = drainLlmProviderAccepted(requestForHandler);
+    if (directLlmRollback && llmProviderAccepted) {
+      directLlmRollback = null;
+      pendingDirectLlmReservations.delete(originalRequest);
+    } else if (directLlmRollback && (response.status >= 400 || retryableResponse || unservedLlmResponse)) {
       await releaseDirectLlmReservation();
     }
     attachRequiredBboxDiagnosticHeaders(mergedHeaders, pathname, requiredBboxDiagnostic);

@@ -19,8 +19,6 @@
 //
 // See docs/methodology/storage.mdx §"How public badges move".
 
-export const STORAGE_BADGE_DERIVER_VERSION = 'storage-badge-deriver-v1';
-
 export type StoragePublicBadge = 'operational' | 'reduced' | 'offline' | 'disputed';
 
 export interface StorageEvidenceInput {
@@ -36,10 +34,23 @@ export interface StorageEvidenceInput {
   classifierConfidence?: number;
 }
 
-// Same 14-day staleness window as pipelines — registry fields refreshed
-// weekly by seed-storage-facilities.mjs, anything older means the cron is
-// broken rather than the asset's state has drifted.
+// Same 14-day staleness window as pipelines. Evidence is hand-curated in
+// scripts/data/storage-facilities.json; the weekly seed-storage-facilities.mjs
+// cron republishes it unchanged and never refreshes evidence dates. Rows past
+// this window need re-verification against a dated source. Detailed /api/health
+// reports the stalest dependent evidence age through
+// scripts/_energy-evidence-age.mjs as an informational field that never sets a
+// status (#11885, #12183).
 export const STORAGE_EVIDENCE_STALENESS_DAYS = 14;
+
+/** Upper bound on per-facility satellite imagery crop half-size in km (100 km square). */
+export const MAX_CROP_HALF_SIZE_KM = 50;
+
+export function normalizeCropHalfSizeKm(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= MAX_CROP_HALF_SIZE_KM
+    ? value
+    : undefined;
+}
 
 /**
  * Derive the public badge for a single storage facility.
