@@ -40,13 +40,16 @@ export interface PipelineEvidenceInput {
   lifecycleState?: string;              // ''|'cancelled'|'closed'
 }
 
-// Days after which evidence is considered stale and confidence decays.
-// Registry fields (geometry, operator, capacity) are refreshed weekly by
-// seed-pipelines-{gas,oil}.mjs; evidence fields inherit the same cadence
-// from the same curated JSON. So the decay window intentionally matches
-// the seed-health maxStaleMin (14d) — anything older means the cron is
-// broken, not that the asset's state has actually drifted.
-const EVIDENCE_STALENESS_DAYS = 14;
+// Days after which evidence is considered stale. Evidence is hand-curated in
+// scripts/data/pipelines-{gas,oil}.json. The weekly seed-pipelines-{gas,oil}.mjs
+// cron republishes that JSON unchanged and never refreshes evidence dates, so a
+// healthy cron says nothing about evidence age. Rows past this window need
+// re-verification against a dated source; until then the badge reads
+// "disputed". Detailed /api/health reports the stalest dependent evidence age
+// through scripts/_energy-evidence-age.mjs as an informational field that
+// never sets a status (#11885, #12183).
+export const PIPELINE_EVIDENCE_STALENESS_DAYS = 14;
+const MS_PER_DAY = 1000 * 60 * 60 * 24;
 
 /**
  * Derive the public badge for a single pipeline from its evidence bundle.
@@ -68,7 +71,7 @@ const EVIDENCE_STALENESS_DAYS = 14;
  *   6. physical_state = "unknown" OR evidence missing
  *      → "disputed"
  *
- * Freshness guard: if lastEvidenceUpdate is older than EVIDENCE_STALENESS_DAYS,
+ * Freshness guard: if lastEvidenceUpdate is older than PIPELINE_EVIDENCE_STALENESS_DAYS,
  * a non-"flowing" badge drops to "disputed" (we don't claim a pipeline is
  * offline on 3-week-old evidence; we say we're unsure).
  */
@@ -126,8 +129,24 @@ function isStale(iso: string | undefined, nowMs: number): boolean {
   if (!iso) return true;
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return true;
-  const ageDays = (nowMs - t) / (1000 * 60 * 60 * 24);
-  return ageDays > EVIDENCE_STALENESS_DAYS;
+  return nowMs - t > PIPELINE_EVIDENCE_STALENESS_DAYS * MS_PER_DAY;
+}
+
+/**
+ * Timestamp (ms since epoch) after which a currently time-sensitive badge
+ * ('offline' or 'reduced') expires to 'disputed', or `Infinity` when the badge
+ * cannot change with the passage of time (flowing, cancelled, closed, or
+ * already disputed). At `nowMs <= expiry`, the derived badge is unchanged; at
+ * `nowMs > expiry`, `derivePipelinePublicBadge` demotes it to 'disputed'.
+ */
+export function pipelineBadgeExpiryMs(
+  evidence: PipelineEvidenceInput | null | undefined,
+  badge: PipelinePublicBadge,
+): number {
+  if (badge !== 'offline' && badge !== 'reduced') return Infinity;
+  const updatedMs = Date.parse(evidence?.lastEvidenceUpdate ?? '');
+  if (Number.isNaN(updatedMs)) return Infinity;
+  return updatedMs + PIPELINE_EVIDENCE_STALENESS_DAYS * MS_PER_DAY;
 }
 
 /**

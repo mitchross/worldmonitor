@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { composeCountrySnapshots, publishCountrySnapshots } from '../scripts/seed-country-history.mjs';
+import { RANKING_KEY, composeCountrySnapshots, publishCountrySnapshots } from '../scripts/seed-country-history.mjs';
+import { RESILIENCE_RANKING_CACHE_KEY } from '../server/worldmonitor/resilience/v1/_shared.ts';
 import { CII_RISK_SCORE_CACHE_KEYS } from '../api/_cii-risk-cache-keys.js';
 
 test('daily source namespaces match the current CII, resilience and news publishers', () => {
@@ -35,7 +36,10 @@ test('daily composition preserves observed zero, absence, source clocks, formula
   const [us, fr] = composeCountrySnapshots(inputs());
   assert.equal(us.date, '2026-10-19');
   assert.deepEqual(us.cii, { score: 0, version: 'v11', observedAt: now - 1000 });
-  assert.equal(us.resilience.version, 'v29:pc:active');
+  // The ranking generation is part of the version, so a cache rotation (a scorer
+  // change under the same formula tag) shows as a break in the country history.
+  assert.equal(RANKING_KEY, RESILIENCE_RANKING_CACHE_KEY, 'the seeder must read the current ranking generation');
+  assert.equal(us.resilience.version, `${RESILIENCE_RANKING_CACHE_KEY}|v29:pc:active`);
   assert.equal(us.topEvents.length, 1);
   assert.equal(us.topEvents[0].category, 'politics');
   assert.equal(fr.cii, undefined);
@@ -225,9 +229,17 @@ test('the pool reader keeps country rows only from the same parse and credits tr
     'rss:feed:v11:full:https://other.example/rss': { parsedAt: 2, items: [] },
     'rss:feed-country:v1:full:https://other.example/rss': { parsedAt: 1, items: [{ source: 'Other', title: 'Old parse', link: 'https://other.example/1', publishedAt: now }] },
   };
-  const pool = await readFeedPool('', '', async (_url, _token, args) => ({ result: args.slice(1).map(key => values[key] ? JSON.stringify(values[key]) : null) }), feeds);
-  assert.equal(pool.feedsCached, 2);
-  assert.deepEqual(pool.items.map(item => [item.title, item.source, item.category]), [['Digest row', 'Wire', 'politics'], ['Country row longer', 'Origin Daily', 'politics']]);
+  const { encodeFeedEntry } = await import('../scripts/shared/rss-feed-codec.mjs');
+  const key = 'rss:feed:v11:full:https://wire.example/rss';
+  const plain = values[key];
+  const packed = encodeFeedEntry({ ...plain, validators: { etag: 'x'.repeat(1024) } });
+  assert.ok(packed.rssGzipV1);
+  for (const entry of [plain, packed]) {
+    values[key] = entry;
+    const pool = await readFeedPool('', '', async (_url, _token, args) => ({ result: args.slice(1).map(key => values[key] ? JSON.stringify(values[key]) : null) }), feeds);
+    assert.equal(pool.feedsCached, 2);
+    assert.deepEqual(pool.items.map(item => [item.title, item.source, item.category]), [['Digest row', 'Wire', 'politics'], ['Country row longer', 'Origin Daily', 'politics']]);
+  }
 });
 
 test('the pool reader lists the same feeds the country headline RPC reads', async () => {

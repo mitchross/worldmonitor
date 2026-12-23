@@ -15,6 +15,7 @@
       "data/oref-threat-translations-he-en.json",
       "data/telegram-channels.json",
       "data/x-accounts.json",
+      "scripts/_calendar-date.mjs",
       "scripts/_climate-news-helpers.mjs",
       "scripts/_country-resolver.mjs",
       "scripts/_country-stock-index.mjs",
@@ -39,8 +40,11 @@
       "scripts/lib/digest-stale-gate.cjs",
       "scripts/lib/headline-language.cjs",
       "scripts/lib/geo-coord.mjs",
+      "scripts/lib/google-news-article-link.cjs",
       "scripts/lib/jev-classify-relay.cjs",
+      "scripts/lib/label-pool.cjs",
       "scripts/lib/llm-model-policy.cjs",
+      "scripts/lib/ukraine-alerts.cjs",
       "scripts/lib/llm-telemetry.cjs",
       "scripts/lib/news-corroboration.mjs",
       "scripts/lib/news-story-key.cjs",
@@ -51,6 +55,7 @@
       "scripts/lib/saudi-civil-defense-alerts.cjs",
       "scripts/lib/chokepoint-disruption-alerts.cjs",
       "scripts/lib/notification-publish-policy.cjs",
+      "scripts/lib/shipping-stress.cjs",
       "scripts/lib/middle-east-strikes.cjs",
       "scripts/lib/middle-east-strikes-gazetteer.cjs",
       "scripts/lib/middle-east-strikes-v2.cjs",
@@ -82,13 +87,13 @@
       "scripts/shared/compare-and-delete-script.cjs",
       "scripts/shared/country-name-to-iso2.cjs",
       "scripts/shared/country-names.json",
+      "scripts/shared/publisher-families.js",
       "scripts/shared/news-digest-editions.json",
       "scripts/shared/news-digest-warm-cells.json",
       "scripts/shared/news-catalog.json",
       "scripts/shared/news-places.json",
       "scripts/shared/iso2-to-region.json",
       "scripts/shared/iso3-to-iso2.json",
-      "scripts/shared/crypto-sectors.json",
       "scripts/shared/crypto.json",
       "scripts/shared/defi-tokens.json",
       "scripts/shared/market-hours.cjs",
@@ -107,16 +112,9 @@
       "scripts/shared/air-traffic-detector.cjs",
       "scripts/shared/air-traffic-regions.cjs",
       "scripts/shared/wingbits-traffic.cjs",
-      "scripts/shared/product-catalog.generated.json",
-      "scripts/shared/rss-allowed-domains.cjs",
-      "scripts/shared/rss-allowed-domains.json",
-      "scripts/shared/source-tier-policy.cjs",
       "scripts/shared/source-tiers.json",
-      "scripts/shared/telegram-source-tiers.json",
-      "scripts/shared/x-account-source-tiers.json",
       "scripts/shared/stablecoin-classifier.cjs",
       "scripts/shared/stablecoins.json",
-      "scripts/shared/stocks.json",
       "scripts/shared/ucdp-candidate.cjs",
       "scripts/shared/ucdp-state-parties.cjs",
       "scripts/_ucdp-dashboard.mjs",
@@ -128,12 +126,10 @@
       "shared/compare-and-delete-script.cjs",
       "shared/source-attribution-manifest.json",
       "src/components/**/*.ts",
-      "shared/news-catalog.json",
       "src/config/map-layer-definitions.ts",
       "src/config/variants/*.ts",
       "src/locales/*.json",
       "src/services/data-freshness.ts",
-      "shared/ai-tokens.json",
       "shared/ais-watchdog.js",
       "shared/ais-vessel-type.js",
       "shared/chokepoint-transit-gates.js",
@@ -143,23 +139,23 @@
       "shared/chokepoint-threat-levels.js",
       "shared/running-tally.js",
       "shared/live-blog-topic.js",
+      "shared/non-event-alert.js",
+      "shared/ephemeral-live-classifier.js",
+      "shared/country-news-opt-ins.json",
+      "shared/country-opt-in-alert-cap.js",
+      "shared/publisher-families.js",
       "shared/chokepoint-traffic-anomaly.js",
-      "shared/commodities.json",
       "shared/corridor-risk.js",
       "shared/crypto-sectors.json",
-      "shared/crypto.json",
-      "shared/defi-tokens.json",
       "shared/jev-classify.js",
-      "shared/other-tokens.json",
       "shared/product-catalog.generated.json",
       "shared/rss-allowed-domains.cjs",
-      "shared/rss-allowed-domains.json",
+      "scripts/shared/rss-allowed-domains.json",
+      "scripts/shared/rss-host-headers.cjs",
       "shared/source-tier-policy.cjs",
-      "shared/source-tiers.json",
       "shared/telegram-source-tiers.json",
       "shared/x-account-source-tiers.json",
       "shared/stablecoin-classifier.cjs",
-      "shared/stablecoins.json",
       "shared/stocks.json",
       "scripts/shared/pizzint-location.cjs",
       "scripts/lib/brief-embedding.mjs",
@@ -167,14 +163,13 @@
       "scripts/lib/brief-dedup-jaccard.mjs",
       "scripts/lib/_upstash-pipeline.mjs",
       "scripts/lib/llm-chain.cjs",
-      "scripts/shared/publisher-families.js",
       "scripts/shared/publisher-name.js",
       "scripts/shared/wire-reprints.js",
       "scripts/_intel-history-collectors.mjs",
       "scripts/_seed-history.mjs",
       "scripts/lib/intel-history-cost.mjs",
-      "shared/country-names.json",
-      "shared/iso3-to-iso2.json"
+      "scripts/shared/package.json",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "documentedAt": "Dockerfile.relay"
   },
@@ -216,7 +211,8 @@
       "scripts/package-lock.json",
       "scripts/package.json",
       "scripts/railpack.json",
-      "scripts/shared/compare-and-delete-script.cjs"
+      "scripts/shared/compare-and-delete-script.cjs",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "cronSchedule": null,
     "documentedAt": "scripts/company-monitoring-worker.mjs (header docblock declares rootDirectory: scripts); provisioned in Railway production 2026-08-12"
@@ -229,7 +225,9 @@
     "requiredEnv": [
       "UPSTASH_REDIS_REST_URL",
       "UPSTASH_REDIS_REST_TOKEN",
-      "WORLDMONITOR_RELAY_KEY"
+      "WORLDMONITOR_RELAY_KEY",
+      "CONVEX_URL",
+      "CONVEX_NOTIFICATION_RELAY_SECRET"
     ],
     "watchPatterns": [
       "scripts/_cii-risk-cache-keys.mjs",
@@ -244,7 +242,9 @@
       "scripts/lib/notification-webhook-ssrf.cjs",
       "scripts/lib/occurrence-events.cjs",
       "scripts/lib/point-to-iso2.mjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/lib/shipping-webhook-delivery.mjs",
+      "scripts/lib/webhook-delivery-quota.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -276,6 +276,7 @@
       "scripts/lib/_upstash-pipeline.mjs",
       "scripts/lib/ai-routing-policy.cjs",
       "scripts/lib/alert-miss-audit.mjs",
+      "scripts/lib/beat-classifier.cjs",
       "scripts/lib/brief-dedup-consts.mjs",
       "scripts/lib/brief-dedup-jaccard.mjs",
       "scripts/lib/brief-embedding.mjs",
@@ -283,6 +284,7 @@
       "scripts/lib/crypto.cjs",
       "scripts/lib/email-unsubscribe.cjs",
       "scripts/lib/free-tier-delivery.cjs",
+      "scripts/lib/investigation-tripwire-relay.cjs",
       "scripts/lib/llm-chain.cjs",
       "scripts/lib/llm-model-policy.cjs",
       "scripts/lib/llm-telemetry.cjs",
@@ -291,16 +293,19 @@
       "scripts/lib/notification-delivery-tiers.cjs",
       "scripts/lib/notification-delivery.cjs",
       "scripts/lib/notification-email-html.cjs",
+      "scripts/lib/notification-notion.cjs",
       "scripts/lib/notification-publish-policy.cjs",
       "scripts/lib/notification-teams.cjs",
       "scripts/lib/notification-webhook-signing.cjs",
       "scripts/lib/notification-webhook-ssrf.cjs",
       "scripts/lib/orbital-site-alerts.cjs",
       "scripts/lib/quiet-hours.cjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/lib/resend-send.cjs",
       "scripts/lib/reservoir-level-alerts.cjs",
       "scripts/lib/sent-alert-history.cjs",
       "scripts/lib/user-context.cjs",
+      "scripts/lib/webhook-delivery-quota.cjs",
       "scripts/nixpacks.toml",
       "scripts/notification-relay.cjs",
       "scripts/package-lock.json",
@@ -367,7 +372,7 @@
       "scripts/shared/compare-and-delete-script.cjs",
       "scripts/shared/country-names.json",
       "scripts/shared/judged-subject-terms.json",
-      "shared/country-names.json"
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "documentedAt": "tests/scripts-railway-nixpacks-no-escape-import.test.mts (pre-registry ENTRY_POINTS)"
   },
@@ -387,6 +392,7 @@
       "api/_upstash-json.js",
       "scripts/_digest-markdown.mjs",
       "scripts/clear-delivered-entry.mjs",
+      "scripts/lib/discovery-drops.mjs",
       "scripts/lib/_upstash-pipeline.mjs",
       "scripts/lib/ai-routing-policy.cjs",
       "scripts/lib/brief-compose.mjs",
@@ -404,6 +410,7 @@
       "scripts/lib/brief-url-sign.mjs",
       "scripts/lib/corroboration-text.cjs",
       "scripts/lib/crypto.cjs",
+      "scripts/lib/digest-accumulator-cache.mjs",
       "scripts/lib/digest-channel-content.mjs",
       "scripts/lib/digest-cooldown-config.mjs",
       "scripts/lib/digest-cooldown-decision.mjs",
@@ -415,13 +422,18 @@
       "scripts/lib/digest-only-user.mjs",
       "scripts/lib/digest-opinion-track-filter.mjs",
       "scripts/lib/digest-orchestration-helpers.mjs",
+      "scripts/lib/digest-redis-batch.mjs",
+      "scripts/lib/digest-rules-fetch.mjs",
       "scripts/lib/email-summary-html.mjs",
       "scripts/lib/email-unsubscribe.cjs",
       "scripts/lib/entity-gazetteer.mjs",
+      "scripts/lib/beat-classifier.cjs",
+      "scripts/lib/followed-beats-fetch.cjs",
       "scripts/lib/followed-countries-fetch.cjs",
       "scripts/lib/llm-chain.cjs",
       "scripts/lib/llm-telemetry.cjs",
       "scripts/lib/notification-delivery.cjs",
+      "scripts/lib/notification-notion.cjs",
       "scripts/lib/notification-teams.cjs",
       "scripts/lib/notification-webhook-ssrf.cjs",
       "scripts/lib/notification-webhook-signing.cjs",
@@ -436,12 +448,12 @@
       "scripts/package.json",
       "scripts/seed-digest-notifications.mjs",
       "scripts/shared/brief-llm-core.js",
+      "scripts/shared/compare-and-delete-script.cjs",
       "scripts/shared/diplomacy-keywords.json",
       "scripts/shared/notification-dedup.cjs",
       "scripts/shared/notify-fields.cjs",
       "scripts/shared/publisher-families.js",
       "scripts/shared/publisher-name.js",
-      "scripts/shared/stocks.json",
       "server/_shared/brief-fonts.generated.js",
       "server/_shared/brief-render.d.ts",
       "server/_shared/brief-render.js",
@@ -462,7 +474,6 @@
       "shared/brief-strings.js",
       "shared/brief-text.d.ts",
       "shared/brief-text.js",
-      "shared/diplomacy-keywords.json",
       "shared/ephemeral-live-classifier.d.ts",
       "shared/ephemeral-live-classifier.js",
       "shared/publisher-families.d.ts",
@@ -477,7 +488,9 @@
       "shared/ui-languages.d.ts",
       "shared/ui-languages.js",
       "shared/url-classifier.js",
-      "scripts/_env-file.mjs"
+      "scripts/_env-file.mjs",
+      "scripts/shared/package.json",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "documentedAt": "Dockerfile.digest-notifications"
   },
@@ -511,6 +524,7 @@
       "scripts/_seed-payload-codec.mjs",
       "scripts/_seed-utils.mjs",
       "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -533,6 +547,7 @@
       "scripts/_seed-payload-codec.mjs",
       "scripts/_seed-utils.mjs",
       "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -569,6 +584,7 @@
       "scripts/_seed-utils.mjs",
       "scripts/_static-ref-heavy-order.mjs",
       "scripts/_upstash-rest.mjs",
+      "scripts/_xlsx-utils.mjs",
       "scripts/lib/llm-telemetry.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
@@ -591,7 +607,8 @@
       "scripts/shared/mineral-production-parse.mjs",
       "scripts/shared/supply-vulnerability-commodities.json",
       "scripts/shared/supply-vulnerability-coverage.mjs",
-      "scripts/shared/supply-vulnerability-score.mjs"
+      "scripts/shared/supply-vulnerability-score.mjs",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "cronSchedule": "0 4 * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#bundle-3-heavy-seed-bundle-static-ref-heavy"
@@ -652,7 +669,8 @@
       "scripts/seed-viarail-live.mjs",
       "scripts/shared/compare-and-delete-script.cjs",
       "scripts/shared/toronto-safety.mjs",
-      "scripts/viarail-live.mjs"
+      "scripts/viarail-live.mjs",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "cronSchedule": "*/5 * * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-added-after-this-snapshot"
@@ -719,11 +737,9 @@
       "scripts/shared/news-places.json",
       "scripts/shared/geo-extract.mjs",
       "scripts/shared/iso3-to-iso2.json",
-      "shared/country-bboxes.json",
-      "shared/country-names.json",
-      "shared/iso3-to-iso2.json",
       "scripts/data/country-centroids.json",
-      "scripts/lib/country-centroid.mjs"
+      "scripts/lib/country-centroid.mjs",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#bundle-6-seed-bundle-climate"
   },
@@ -758,10 +774,9 @@
       "scripts/lib/intel-history-cost.mjs",
       "scripts/shared/country-names.json",
       "scripts/shared/iso3-to-iso2.json",
-      "shared/country-names.json",
-      "shared/iso3-to-iso2.json"
+      "scripts/lib/redis-byte-meter.cjs"
     ],
-    "cronSchedule": "*/30 * * * *",
+    "cronSchedule": "7,37 * * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-added-after-this-snapshot"
   },
   {
@@ -772,10 +787,12 @@
       [
         "JAPAN_MOD_PROXY_URL",
         "PROXY_URL"
-      ]
+      ],
+      "OPENROUTER_API_KEY"
     ],
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
+      "scripts/_calendar-date.mjs",
       "scripts/_china-exchange-transport.mjs",
       "scripts/_cii-risk-cache-keys.mjs",
       "scripts/_content-age-helpers.mjs",
@@ -794,6 +811,11 @@
       "scripts/_tension-evidence.mjs",
       "scripts/_upstash-rest.mjs",
       "scripts/china-decision-alerts.mjs",
+      "scripts/data/country-centroid-clearance.json",
+      "scripts/data/country-centroids.json",
+      "scripts/lib/country-centroid.mjs",
+      "scripts/lib/llm-chain.cjs",
+      "scripts/lib/main-module.mjs",
       "scripts/cross-strait-activity/adapters.mjs",
       "scripts/cross-strait-activity/japan-x.mjs",
       "scripts/lib/x-post-budget.cjs",
@@ -836,34 +858,47 @@
       "scripts/seed-correlation.mjs",
       "scripts/seed-cross-source-signals.mjs",
       "scripts/seed-cross-strait-activity.mjs",
+      "scripts/seed-cyber-incidents.mjs",
+      "scripts/seed-eu-public-safety-reports.mjs",
       "scripts/seed-grid-disruption-clock.mjs",
+      "scripts/seed-intelligence-findings.mjs",
       "scripts/seed-market-alert-ledger.mjs",
       "scripts/seed-regional-snapshots.mjs",
       "scripts/seed-tension-evidence.mjs",
       "scripts/shared/cii-country-borders.data.mjs",
       "scripts/shared/cii-country-borders.mjs",
       "scripts/shared/compare-and-delete-script.cjs",
+      "scripts/shared/correlation-findings-core.js",
       "scripts/shared/correlation-runtime-mode.js",
+      "scripts/shared/country-bboxes.json",
       "scripts/shared/country-mention.js",
       "scripts/shared/country-names.json",
+      "scripts/shared/eu-public-safety-sources.js",
+      "scripts/shared/report-retention.mjs",
+      "scripts/shared/digest-acceptance.mjs",
       "scripts/shared/entity-extraction-core.js",
       "scripts/shared/entity-registry.js",
+      "scripts/shared/geo-distance.js",
       "scripts/shared/geography.js",
       "scripts/shared/iso2-to-region.json",
       "scripts/shared/iso3-to-iso2.json",
       "scripts/shared/market-alert-core.js",
+      "scripts/shared/military-bases-data.js",
+      "scripts/shared/military-surge-core.js",
       "scripts/shared/news-clustering-core.js",
+      "scripts/shared/news-item-fields.js",
+      "scripts/shared/news-digest-editions.json",
       "scripts/shared/notification-dedup.cjs",
       "scripts/shared/physical-divergence-contract.js",
       "scripts/shared/physical-divergence-staleness.js",
       "scripts/shared/publisher-families.js",
       "scripts/shared/publisher-name.js",
       "scripts/shared/source-tiers.json",
+      "scripts/shared/source-types.json",
       "scripts/shared/syndication.js",
       "scripts/shared/text-analysis-core.js",
       "scripts/wildfire/fire-country.mjs",
-      "shared/country-names.json",
-      "shared/iso3-to-iso2.json"
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "cronSchedule": "*/5 * * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#bundle-5-seed-bundle-derived-signals"
@@ -882,6 +917,7 @@
       "scripts/_seed-payload-codec.mjs",
       "scripts/_seed-utils.mjs",
       "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -908,6 +944,7 @@
       "scripts/_country-resolver.mjs",
       "scripts/_dosm-product-demand.mjs",
       "scripts/_energy-disruption-registry.mjs",
+      "scripts/_energy-evidence-age.mjs",
       "scripts/_epdk-crude-imports.mjs",
       "scripts/_env-file.mjs",
       "scripts/_fuel-shortage-registry.mjs",
@@ -957,8 +994,7 @@
       "scripts/shared/jodi-demand-change.mjs",
       "scripts/shared/jodi-measurement-fields.json",
       "scripts/shared/oil-trade-windows.js",
-      "shared/country-names.json",
-      "shared/iso3-to-iso2.json"
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#bundle-7-seed-bundle-energy-sources"
   },
@@ -983,10 +1019,13 @@
       "scripts/_seed-payload-codec.mjs",
       "scripts/_seed-utils.mjs",
       "scripts/_upstash-rest.mjs",
+      "scripts/_xlsx-utils.mjs",
       "scripts/_zip-expansion.mjs",
+      "scripts/data/regional-energy/nosbih-issuer.pem",
       "scripts/data/regional-energy/petrobangla-issuer.pem",
       "scripts/data/regional-energy/pgcb-issuer.pem",
       "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/lib/regional-energy-feeds.mjs",
       "scripts/lib/regional-fuel-feeds.mjs",
       "scripts/nixpacks.toml",
@@ -996,11 +1035,13 @@
       "scripts/seed-bundle-regional-energy.mjs",
       "scripts/seed-regional-energy-anp.mjs",
       "scripts/seed-regional-energy-anptl.mjs",
+      "scripts/seed-regional-energy-anre.mjs",
       "scripts/seed-regional-energy-cammesa.mjs",
       "scripts/seed-regional-energy-coes.mjs",
       "scripts/seed-regional-energy-creg.mjs",
       "scripts/seed-regional-energy-doe.mjs",
       "scripts/seed-regional-energy-ems.mjs",
+      "scripts/seed-regional-energy-eppo.mjs",
       "scripts/seed-regional-energy-erb.mjs",
       "scripts/seed-regional-energy-eskom.mjs",
       "scripts/seed-regional-energy-evn.mjs",
@@ -1016,6 +1057,7 @@
       "scripts/seed-regional-energy-npa.mjs",
       "scripts/seed-regional-energy-oil111.mjs",
       "scripts/seed-regional-energy-ons.mjs",
+      "scripts/seed-regional-energy-osinergmin.mjs",
       "scripts/seed-regional-energy-petrobangla.mjs",
       "scripts/seed-regional-energy-pgcb.mjs",
       "scripts/seed-regional-energy-qatarenergy.mjs",
@@ -1033,6 +1075,7 @@
     "service": "seed-bundle-health",
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
+      "scripts/_calendar-date.mjs",
       "scripts/_china-macro-contract.mjs",
       "scripts/_china-news-coverage.mjs",
       "scripts/_content-age-helpers.mjs",
@@ -1045,6 +1088,7 @@
       "scripts/_env-file.mjs",
       "scripts/_seed-utils.mjs",
       "scripts/_upstash-rest.mjs",
+      "scripts/_xlsx-utils.mjs",
       "scripts/china-coverage-health.mjs",
       "scripts/china-coverage-manifest.mjs",
       "scripts/data/country-centroids.json",
@@ -1078,7 +1122,8 @@
       "scripts/shared/country-names.json",
       "scripts/shared/geo-extract.mjs",
       "scripts/shared/iso3-to-iso2.json",
-      "scripts/shared/news-places.json"
+      "scripts/shared/news-places.json",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#bundle-9-seed-bundle-health"
   },
@@ -1089,6 +1134,7 @@
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
       "scripts/_bundle-turn.mjs",
+      "scripts/_calendar-date.mjs",
       "scripts/_capital-flow-episodes.mjs",
       "scripts/_china-macro-contract.mjs",
       "scripts/_content-age-helpers.mjs",
@@ -1106,6 +1152,8 @@
       "scripts/_upstash-rest.mjs",
       "scripts/_wb-country-dict-content-age-helpers.mjs",
       "scripts/_world-cpi-shared.mjs",
+      "scripts/_xlsx-utils.mjs",
+      "scripts/_zip-expansion.mjs",
       "scripts/china-macro/adapters.mjs",
       "scripts/china-macro/calendar.mjs",
       "scripts/china-macro/snapshot-builder.mjs",
@@ -1136,6 +1184,9 @@
       "scripts/lib/food-prices-adapters/odepa.mjs",
       "scripts/lib/food-prices-adapters/statcan.mjs",
       "scripts/lib/food-prices-adapters/ibge.mjs",
+      "scripts/lib/food-prices-adapters/gastat.mjs",
+      "scripts/lib/food-prices-adapters/insee.mjs",
+      "scripts/lib/food-prices-adapters/mic.mjs",
       "scripts/lib/food-prices-adapters/ocpv.mjs",
       "scripts/lib/food-prices-adapters/sima.mjs",
       "scripts/lib/food-prices-adapters/statkz.mjs",
@@ -1184,6 +1235,9 @@
       "scripts/seed-food-prices-odepa.mjs",
       "scripts/seed-food-prices-statcan.mjs",
       "scripts/seed-food-prices-ibge.mjs",
+      "scripts/seed-food-prices-gastat.mjs",
+      "scripts/seed-food-prices-insee.mjs",
+      "scripts/seed-food-prices-mic.mjs",
       "scripts/seed-food-prices-fewssd.mjs",
       "scripts/seed-food-prices-fewsss.mjs",
       "scripts/seed-food-prices-fewsye.mjs",
@@ -1207,10 +1261,10 @@
       "scripts/seed-food-prices-sniim.mjs",
       "scripts/seed-food-prices-statkz.mjs",
       "scripts/seed-food-prices-statuz.mjs",
-      "scripts/seed-food-prices-tcb.mjs",
       "scripts/seed-food-prices-ucda.mjs",
       "scripts/seed-imf-macro.mjs",
       "scripts/seed-national-debt.mjs",
+      "scripts/seed-national-debt-treasury.mjs",
       "scripts/seed-physical-premiums.mjs",
       "scripts/seed-statcan-wds.mjs",
       "scripts/seed-trade-sitc-my.mjs",
@@ -1231,8 +1285,7 @@
       "scripts/shared/physical-divergence-staleness.js",
       "scripts/shared/sovereign-status.json",
       "scripts/shared/weo-fiscal-periods.mjs",
-      "shared/iso2-to-iso3.json",
-      "shared/iso3-to-iso2.json"
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "cronSchedule": "0 8,9,10 * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#bundle-8-seed-bundle-macro"
@@ -1243,6 +1296,7 @@
     "service": "seed-bundle-yield-curves",
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
+      "scripts/_calendar-date.mjs",
       "scripts/_content-age-helpers.mjs",
       "scripts/_env-file.mjs",
       "scripts/_proxy-utils.cjs",
@@ -1251,7 +1305,9 @@
       "scripts/_seed-payload-codec.mjs",
       "scripts/_seed-utils.mjs",
       "scripts/_upstash-rest.mjs",
+      "scripts/_xlsx-utils.mjs",
       "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/lib/yield-curves/boc.mjs",
       "scripts/lib/yield-curves/boe.mjs",
       "scripts/lib/yield-curves/bundesbank.mjs",
@@ -1291,6 +1347,7 @@
     ],
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
+      "scripts/_calendar-date.mjs",
       "scripts/_china-exchange-transport.mjs",
       "scripts/_content-age-helpers.mjs",
       "scripts/_env-file.mjs",
@@ -1301,6 +1358,7 @@
       "scripts/_seed-payload-codec.mjs",
       "scripts/_seed-utils.mjs",
       "scripts/_shared-av.mjs",
+      "scripts/_xlsx-utils.mjs",
       "scripts/_yahoo-fetch.mjs",
       "scripts/china-corporate-disclosures/adapters.mjs",
       "scripts/china-stock-connect/adapters.mjs",
@@ -1337,13 +1395,7 @@
       "scripts/shared/stablecoins.json",
       "scripts/shared/yahoo-closed-session.cjs",
       "scripts/shared/quote-sparkline.cjs",
-      "shared/ai-tokens.json",
-      "shared/crypto.json",
-      "shared/defi-tokens.json",
-      "shared/etfs.json",
-      "shared/gulf.json",
-      "shared/other-tokens.json",
-      "shared/stablecoins.json"
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "cronSchedule": "*/5 * * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#bundle-10-seed-bundle-market-backup"
@@ -1381,8 +1433,7 @@
       "scripts/lib/intel-history-cost.mjs",
       "scripts/shared/country-names.json",
       "scripts/shared/iso3-to-iso2.json",
-      "shared/country-names.json",
-      "shared/iso3-to-iso2.json"
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "cronSchedule": "0 */1 * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#bundle-2-seed-bundle-portwatch"
@@ -1411,13 +1462,12 @@
       "scripts/_seed-payload-codec.mjs",
       "scripts/_seed-utils.mjs",
       "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/seed-bundle-portwatch-port-activity.mjs",
       "scripts/seed-portwatch-port-activity.mjs",
       "scripts/shared/compare-and-delete-script.cjs",
       "scripts/shared/country-names.json",
-      "scripts/shared/iso3-to-iso2.json",
-      "shared/country-names.json",
-      "shared/iso3-to-iso2.json"
+      "scripts/shared/iso3-to-iso2.json"
     ],
     "cronSchedule": "0 */12 * * *",
     "documentedAt": "Dockerfile.seed-bundle-portwatch-port-activity"
@@ -1469,7 +1519,8 @@
       "scripts/shared/geography.js",
       "scripts/shared/iso2-to-region.json",
       "scripts/shared/iso3-to-iso2.json",
-      "scripts/shared/notification-dedup.cjs"
+      "scripts/shared/notification-dedup.cjs",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "documentedAt": "scripts/seed-bundle-regional.mjs (header docblock declares rootDirectory: scripts)"
   },
@@ -1495,6 +1546,7 @@
       "scripts/_upstash-rest.mjs",
       "scripts/_wb-tech-readiness-projection.cjs",
       "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/main-module.mjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -1502,6 +1554,7 @@
       "scripts/seed-bundle-relay-backup.mjs",
       "scripts/seed-climate-news.mjs",
       "scripts/seed-global-tenders.mjs",
+      "scripts/seed-hormuz-monitor.mjs",
       "scripts/seed-ucdp-events.mjs",
       "scripts/seed-usa-spending.mjs",
       "scripts/seed-wb-indicators.mjs",
@@ -1520,8 +1573,7 @@
       "scripts/lib/brief-dedup-jaccard.mjs",
       "scripts/lib/brief-embedding.mjs",
       "scripts/lib/intel-history-cost.mjs",
-      "shared/country-names.json",
-      "shared/iso3-to-iso2.json"
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#bundle-11-seed-bundle-relay-backup"
   },
@@ -1546,6 +1598,7 @@
       "scripts/railpack.json",
       "scripts/seed-bundle-resilience.mjs",
       "scripts/_food-stocks-helpers.mjs",
+      "scripts/_gdelt-country-codes.mjs",
       "scripts/seed-food-stocks.mjs",
       "scripts/seed-five-factor-scorecard.mjs",
       "scripts/seed-resilience-scores.mjs",
@@ -1558,16 +1611,14 @@
       "scripts/shared/un-to-iso2.json",
       "scripts/shared/wgi-indicator-keys.json",
       "scripts/shared/wgi-source-provenance.js",
-      "shared/country-names.json",
-      "shared/iso3-to-iso2.json",
-      "shared/un-to-iso2.json",
       "scripts/scorecard/v1/_input-registry.mts",
       "scripts/scorecard/v1/_methodology.mts",
       "scripts/scorecard/v1/_score-country.mts",
       "scripts/scorecard/v1/_snapshot.mts",
       "scripts/scorecard/v1/_source-adapters.mts",
       "scripts/scorecard/v1/_source-registry.mts",
-      "scripts/scorecard/v1/_types.mts"
+      "scripts/scorecard/v1/_types.mts",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#bundle-4-seed-bundle-resilience"
   },
@@ -1587,6 +1638,7 @@
       "scripts/_seed-utils.mjs",
       "scripts/_wb-country-dict-content-age-helpers.mjs",
       "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -1597,9 +1649,7 @@
       "scripts/seed-power-reliability.mjs",
       "scripts/shared/compare-and-delete-script.cjs",
       "scripts/shared/country-names.json",
-      "scripts/shared/iso3-to-iso2.json",
-      "shared/country-names.json",
-      "shared/iso3-to-iso2.json"
+      "scripts/shared/iso3-to-iso2.json"
     ],
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#seed-bundle-resilience-energy-v2"
   },
@@ -1607,6 +1657,7 @@
     "entry": "scripts/seed-bundle-resilience-recovery.mjs",
     "deployMode": "nixpacks-root-scripts",
     "service": "seed-bundle-resilience-recovery",
+    "cronSchedule": "0 6 5 * *",
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
       "scripts/_env-file.mjs",
@@ -1619,6 +1670,7 @@
       "scripts/_seed-utils.mjs",
       "scripts/_wb-country-dict-content-age-helpers.mjs",
       "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -1637,8 +1689,7 @@
       "scripts/shared/iso3-to-iso2.json",
       "scripts/shared/swf-classification-manifest.yaml",
       "scripts/shared/swf-manifest-loader.mjs",
-      "scripts/shared/un-to-iso2.json",
-      "shared/iso2-to-iso3.json"
+      "scripts/shared/un-to-iso2.json"
     ],
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#seed-bundle-resilience-recovery"
   },
@@ -1650,6 +1701,8 @@
     "watchPatterns": [
       ".dockerignore",
       "Dockerfile.seed-bundle-resilience-validation",
+      "docker/resilience-validation/package-lock.json",
+      "docker/resilience-validation/package.json",
       "scripts/_bundle-runner.mjs",
       "scripts/_country-resolver.mjs",
       "scripts/_proxy-utils.cjs",
@@ -1692,13 +1745,14 @@
       "server/worldmonitor/resilience/v1/_source-failure.ts",
       "server/worldmonitor/resilience/v1/_standalone-source-thresholds.ts",
       "shared/compare-and-delete-script.cjs",
-      "shared/country-names.json",
-      "shared/iso2-to-iso3.json",
-      "shared/iso3-to-iso2.json",
+      "scripts/shared/iso2-to-iso3.json",
+      "shared/resilience-constants.ts",
       "shared/wgi-source-provenance.js",
-      "shared/wgi-indicator-keys.json",
+      "scripts/shared/wgi-indicator-keys.json",
       "tsconfig.api.json",
-      "tsconfig.json"
+      "tsconfig.json",
+      "scripts/shared/wgi-source-provenance.js",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "documentedAt": "Dockerfile.seed-bundle-resilience-validation"
   },
@@ -1736,7 +1790,8 @@
       "scripts/shared/country-name-to-iso2.cjs",
       "scripts/shared/country-names.json",
       "scripts/shared/iso3-to-iso2.json",
-      "scripts/shared/un-to-iso2.json"
+      "scripts/shared/un-to-iso2.json",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "cronSchedule": "0 3 * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#bundle-3-seed-bundle-static-ref"
@@ -1762,7 +1817,8 @@
       "scripts/shared/compare-and-delete-script.cjs",
       "scripts/shared/supply-vulnerability-commodities.json",
       "scripts/shared/country-port-clusters.json",
-      "scripts/shared/iso2-to-region.json"
+      "scripts/shared/iso2-to-region.json",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-added-after-this-snapshot"
   },
@@ -1790,7 +1846,7 @@
       "scripts/shared/oil-quote-provenance.cjs",
       "scripts/shared/yahoo-closed-session.cjs",
       "scripts/shared/quote-sparkline.cjs",
-      "shared/commodities.json"
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-added-after-this-snapshot"
   },
@@ -1815,7 +1871,8 @@
       "scripts/package.json",
       "scripts/railpack.json",
       "scripts/package-lock.json",
-      "scripts/nixpacks.toml"
+      "scripts/nixpacks.toml",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "cronSchedule": "*/15 * * * *",
     "documentedAt": "scripts/seed-radiation-watch.mjs"
@@ -1843,7 +1900,8 @@
       "scripts/package.json",
       "scripts/railpack.json",
       "scripts/package-lock.json",
-      "scripts/nixpacks.toml"
+      "scripts/nixpacks.toml",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "cronSchedule": "0 5 * * *",
     "documentedAt": "scripts/seed-trade-flows.mjs"
@@ -1874,6 +1932,7 @@
       "scripts/shared/comtrade-period.mjs",
       "scripts/shared/comtrade-quantity-units.json",
       "scripts/shared/comtrade-reporter-overrides.json",
+      "scripts/shared/comtrade-reporter-coverage.json",
       "scripts/shared/comtrade-strategic-products.json",
       "scripts/shared/country-port-clusters.json",
       "scripts/shared/hormuz-crisis.js",
@@ -1882,7 +1941,8 @@
       "scripts/package.json",
       "scripts/railpack.json",
       "scripts/package-lock.json",
-      "scripts/nixpacks.toml"
+      "scripts/nixpacks.toml",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "cronSchedule": "0 6 1 * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-added-after-this-snapshot"
@@ -1913,6 +1973,7 @@
       "scripts/shared/comtrade-period.mjs",
       "scripts/shared/comtrade-quantity-units.json",
       "scripts/shared/comtrade-reporter-overrides.json",
+      "scripts/shared/comtrade-reporter-coverage.json",
       "scripts/shared/comtrade-strategic-products.json",
       "scripts/shared/comtrade.mjs",
       "scripts/shared/country-port-clusters.json",
@@ -1922,7 +1983,8 @@
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
-      "scripts/railpack.json"
+      "scripts/railpack.json",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "cronSchedule": "0 6 15 * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-added-after-this-snapshot"
@@ -1956,6 +2018,7 @@
       "scripts/lib/brief-embedding.mjs",
       "scripts/lib/intel-history-cost.mjs",
       "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -1967,12 +2030,7 @@
       "scripts/shared/hapi-app-identifier.json",
       "scripts/shared/iso2-to-iso3.json",
       "scripts/shared/iso3-to-iso2.json",
-      "scripts/shared/pizzint-location.cjs",
-      "shared/country-names.json",
-      "shared/crawlable-crises.json",
-      "shared/hapi-app-identifier.json",
-      "shared/iso2-to-iso3.json",
-      "shared/iso3-to-iso2.json"
+      "scripts/shared/pizzint-location.cjs"
     ],
     "cronSchedule": "*/15 * * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-43-not-bundled"
@@ -2003,6 +2061,7 @@
       "scripts/railpack.json",
       "scripts/seed-earthquakes.mjs",
       "scripts/lib/source-request-diagnostics.mjs",
+      "scripts/seismology/emsc-geojson.mjs",
       "scripts/seismology/nrcan-atom.mjs",
       "scripts/shared/compare-and-delete-script.cjs",
       "scripts/_country-resolver.mjs",
@@ -2015,8 +2074,7 @@
       "scripts/lib/intel-history-cost.mjs",
       "scripts/shared/country-names.json",
       "scripts/shared/iso3-to-iso2.json",
-      "shared/country-names.json",
-      "shared/iso3-to-iso2.json"
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "cronSchedule": "*/5 * * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-43-not-bundled"
@@ -2026,6 +2084,7 @@
     "deployMode": "nixpacks-root-scripts",
     "service": "seed-economy",
     "watchPatterns": [
+      "scripts/_calendar-date.mjs",
       "scripts/_seed-contract.mjs",
       "scripts/_seed-envelope-source.mjs",
       "scripts/_seed-payload-codec.mjs",
@@ -2034,11 +2093,13 @@
       "scripts/_proxy-utils.cjs",
       "scripts/lib/llm-telemetry.cjs",
       "scripts/seed-economy.mjs",
+      "scripts/shared/eia-release-calendar.mjs",
       "scripts/nixpacks.toml",
       "scripts/package.json",
       "scripts/railpack.json",
       "scripts/package-lock.json",
-      "scripts/shared/compare-and-delete-script.cjs"
+      "scripts/shared/compare-and-delete-script.cjs",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "cronSchedule": "*/15 * * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-43-not-bundled"
@@ -2078,7 +2139,8 @@
       "scripts/shared/cii-country-borders.data.mjs",
       "scripts/shared/cii-country-borders.mjs",
       "scripts/shared/compare-and-delete-script.cjs",
-      "scripts/shared/wildfire-fires-summary.mjs"
+      "scripts/shared/wildfire-fires-summary.mjs",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "cronSchedule": "*/10 * * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-43-not-bundled"
@@ -2124,6 +2186,7 @@
       "scripts/data/prediction-tags.json",
       "scripts/lib/llm-model-policy.cjs",
       "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/lib/story-track-batch-reader.mjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
@@ -2133,8 +2196,7 @@
       "scripts/seed-forecasts.mjs",
       "scripts/shared/compare-and-delete-script.cjs",
       "scripts/shared/country-names.json",
-      "scripts/shared/judged-subject-terms.json",
-      "shared/country-names.json"
+      "scripts/shared/judged-subject-terms.json"
     ],
     "documentedAt": "scripts/seed-forecast-resolutions.mjs (header docblock declares daily cron)"
   },
@@ -2184,7 +2246,7 @@
       "scripts/shared/compare-and-delete-script.cjs",
       "scripts/shared/country-names.json",
       "scripts/shared/judged-subject-terms.json",
-      "shared/country-names.json"
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "documentedAt": "tests/scripts-railway-nixpacks-no-escape-import.test.mts (pre-registry ENTRY_POINTS)"
   },
@@ -2213,7 +2275,8 @@
       "scripts/package.json",
       "scripts/railpack.json",
       "scripts/package-lock.json",
-      "scripts/shared/compare-and-delete-script.cjs"
+      "scripts/shared/compare-and-delete-script.cjs",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "cronSchedule": "0 * * * *",
     "documentedAt": "docs/market-data-cadence-audit.md"
@@ -2241,7 +2304,8 @@
       "scripts/shared/oil-quote-provenance.cjs",
       "scripts/shared/yahoo-closed-session.cjs",
       "scripts/shared/quote-sparkline.cjs",
-      "scripts/shared/compare-and-delete-script.cjs"
+      "scripts/shared/compare-and-delete-script.cjs",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-added-after-this-snapshot"
   },
@@ -2261,8 +2325,11 @@
       "scripts/_gdelt-country-codes.mjs",
       "scripts/_gdelt-country-events.mjs",
       "scripts/_gdelt-dyad-tension.mjs",
+      "scripts/shared/country-mention.js",
       "scripts/shared/gdelt-tension-pairs.json",
       "scripts/shared/iso3-to-iso2.json",
+      "scripts/shared/news-catalog.json",
+      "scripts/shared/rss-allowed-domains.json",
       "scripts/_html-entities.mjs",
       "scripts/_proxy-utils.cjs",
       "scripts/_seed-contract.mjs",
@@ -2277,7 +2344,8 @@
       "scripts/railpack.json",
       "scripts/package-lock.json",
       "scripts/nixpacks.toml",
-      "scripts/shared/compare-and-delete-script.cjs"
+      "scripts/shared/compare-and-delete-script.cjs",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "cronSchedule": "*/15 * * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-43-not-bundled"
@@ -2317,9 +2385,39 @@
       "scripts/shared/publisher-name.js",
       "scripts/shared/source-tiers.json",
       "scripts/shared/story-identity.js",
-      "scripts/shared/syndication.js"
+      "scripts/shared/syndication.js",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "documentedAt": "tests/scripts-railway-nixpacks-no-escape-import.test.mts (added PR #3836)"
+  },
+  {
+    "entry": "scripts/seed-ioda-connectivity.mjs",
+    "deployMode": "nixpacks-root-scripts",
+    "service": "seed-ioda-connectivity",
+    "startCommand": "node seed-ioda-connectivity.mjs",
+    "requiredEnv": [
+      "UPSTASH_REDIS_REST_URL",
+      "UPSTASH_REDIS_REST_TOKEN"
+    ],
+    "watchPatterns": [
+      "scripts/_env-file.mjs",
+      "scripts/_proxy-utils.cjs",
+      "scripts/_seed-contract.mjs",
+      "scripts/_seed-envelope-source.mjs",
+      "scripts/_seed-payload-codec.mjs",
+      "scripts/_seed-utils.mjs",
+      "scripts/lib/ioda-connectivity.mjs",
+      "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/redis-byte-meter.cjs",
+      "scripts/nixpacks.toml",
+      "scripts/package-lock.json",
+      "scripts/package.json",
+      "scripts/railpack.json",
+      "scripts/seed-ioda-connectivity.mjs",
+      "scripts/shared/compare-and-delete-script.cjs"
+    ],
+    "cronSchedule": "*/30 * * * *",
+    "documentedAt": "docs/data-sources.mdx"
   },
   {
     "entry": "scripts/seed-live-video-resolved.mjs",
@@ -2341,6 +2439,7 @@
       "scripts/lib/live-video-channel-live.mjs",
       "scripts/lib/llm-telemetry.cjs",
       "scripts/lib/main-module.mjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -2373,6 +2472,7 @@
       "scripts/generate-no2-regions.mjs",
       "scripts/lib/llm-telemetry.cjs",
       "scripts/lib/main-module.mjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -2400,6 +2500,7 @@
       "scripts/_seed-utils.mjs",
       "scripts/_sp500-breadth.mjs",
       "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -2433,6 +2534,7 @@
       "scripts/_seed-payload-codec.mjs",
       "scripts/_seed-utils.mjs",
       "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -2446,10 +2548,51 @@
       "scripts/shared/publisher-families.js",
       "scripts/shared/publisher-name.js",
       "scripts/shared/rankable-universe.mjs",
+      "scripts/shared/rss-feed-codec.mjs",
       "scripts/shared/sovereign-status.json"
     ],
     "cronSchedule": "30 0 * * *",
     "documentedAt": "docs/country-history-operations.md"
+  },
+  {
+    "entry": "scripts/seed-media-framing.mjs",
+    "deployMode": "nixpacks-root-scripts",
+    "service": "seed-media-framing",
+    "startCommand": "node seed-media-framing.mjs",
+    "requiredEnv": [
+      "UPSTASH_REDIS_REST_URL",
+      "UPSTASH_REDIS_REST_TOKEN",
+      "OPENROUTER_API_KEY"
+    ],
+    "watchPatterns": [
+      "scripts/_env-file.mjs",
+      "scripts/_llm-json.mjs",
+      "scripts/_proxy-utils.cjs",
+      "scripts/_seed-contract.mjs",
+      "scripts/_seed-envelope-source.mjs",
+      "scripts/_seed-payload-codec.mjs",
+      "scripts/_seed-utils.mjs",
+      "scripts/lib/llm-chain.cjs",
+      "scripts/lib/llm-model-policy.cjs",
+      "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/redis-byte-meter.cjs",
+      "scripts/nixpacks.toml",
+      "scripts/package-lock.json",
+      "scripts/package.json",
+      "scripts/railpack.json",
+      "scripts/seed-media-framing.mjs",
+      "scripts/shared/article-url.js",
+      "scripts/shared/compare-and-delete-script.cjs",
+      "scripts/shared/country-mention.js",
+      "scripts/shared/media-framing.js",
+      "scripts/shared/news-catalog.json",
+      "scripts/shared/outlet-profile.json",
+      "scripts/shared/rankable-universe.mjs",
+      "scripts/shared/rss-feed-codec.mjs",
+      "scripts/shared/sovereign-status.json"
+    ],
+    "cronSchedule": "*/30 * * * *",
+    "documentedAt": "docs/mcp-tools/news.mdx"
   },
   {
     "entry": "scripts/seed-military-cii.mjs",
@@ -2463,6 +2606,7 @@
       "scripts/_seed-payload-codec.mjs",
       "scripts/_seed-utils.mjs",
       "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -2483,9 +2627,12 @@
       "UPSTASH_REDIS_REST_TOKEN"
     ],
     "watchPatterns": [
+      "scripts/_calendar-date.mjs",
       "scripts/_content-age-helpers.mjs",
       "scripts/_csl-sanctions.mjs",
       "scripts/_env-file.mjs",
+      "scripts/_eu-official-journal.mjs",
+      "scripts/_eu-sanctions.mjs",
       "scripts/_html-entities.mjs",
       "scripts/_proxy-utils.cjs",
       "scripts/_sanctions-changes.mjs",
@@ -2495,9 +2642,12 @@
       "scripts/_seed-payload-codec.mjs",
       "scripts/_seed-utils.mjs",
       "scripts/_sema-sanctions.mjs",
+      "scripts/_uk-sanctions.mjs",
+      "scripts/_un-sanctions.mjs",
       "scripts/_upstash-rest.mjs",
       "scripts/_us-restricted-sanctions.mjs",
       "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/lib/source-request-diagnostics.mjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
@@ -2508,7 +2658,8 @@
       "scripts/shared/compare-and-delete-script.cjs",
       "scripts/shared/country-name-to-iso2.cjs",
       "scripts/shared/country-names.json",
-      "scripts/shared/country-sanctions-signals.mjs"
+      "scripts/shared/country-sanctions-signals.mjs",
+      "scripts/shared/sanctions-count-authorities.js"
     ],
     "cronSchedule": "0 */6 * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-43-not-bundled"
@@ -2530,6 +2681,7 @@
       "scripts/_seed-payload-codec.mjs",
       "scripts/_seed-utils.mjs",
       "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -2537,9 +2689,7 @@
       "scripts/seed-security-advisories.mjs",
       "scripts/shared/compare-and-delete-script.cjs",
       "scripts/shared/country-names.json",
-      "scripts/shared/rss-allowed-domains.json",
-      "shared/country-names.json",
-      "shared/rss-allowed-domains.json"
+      "scripts/shared/rss-allowed-domains.json"
     ],
     "cronSchedule": "0 * * * *",
     "documentedAt": "scripts/seed-security-advisories.mjs"
@@ -2563,7 +2713,9 @@
       "scripts/_seed-envelope-source.mjs",
       "scripts/_seed-payload-codec.mjs",
       "scripts/_seed-utils.mjs",
+      "scripts/_wto-bulk-flows.mjs",
       "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -2573,11 +2725,28 @@
       "scripts/shared/country-name-to-iso2.cjs",
       "scripts/shared/country-names.json",
       "scripts/shared/un-to-iso2.json",
-      "scripts/shared/us-hts-chapter99.mjs",
-      "shared/un-to-iso2.json"
+      "scripts/shared/us-hts-chapter99.mjs"
     ],
     "cronSchedule": "0 */6 * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-43-not-bundled"
+  },
+  {
+    "entry": "scripts/dispatch-incident-webhooks.mjs",
+    "deployMode": "dockerfile",
+    "dockerfile": "Dockerfile.incident-webhooks",
+    "railwayConfigFile": "/railway.dispatch-incident-webhooks.json",
+    "service": "dispatch-incident-webhooks",
+    "requiredEnv": ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "CONVEX_URL", "CONVEX_NOTIFICATION_RELAY_SECRET", ["ENCRYPTION_KEY_V1", "NOTIFICATION_ENCRYPTION_KEY"], "INCIDENTS_CURSOR_SECRET"],
+    "documentedAt": "docs/railway-seed-consolidation-runbook.md#incident-workers-in-a-separate-project"
+  },
+  {
+    "entry": "scripts/seed-public-safety-incidents.mjs",
+    "deployMode": "dockerfile",
+    "dockerfile": "Dockerfile.seeders",
+    "railwayConfigFile": "/railway.seed-public-safety-incidents.json",
+    "service": "seed-public-safety-incidents",
+    "requiredEnv": ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"],
+    "documentedAt": "docs/railway-seed-consolidation-runbook.md#incident-workers-in-a-separate-project"
   },
   {
     "entry": "scripts/seed-weather-alerts.mjs",
@@ -2603,9 +2772,11 @@
       "scripts/_seed-payload-codec.mjs",
       "scripts/_seed-utils.mjs",
       "scripts/_upstash-rest.mjs",
+      "scripts/lib/imd-alternate-sources.mjs",
       "scripts/lib/imd-cyclone-marine.mjs",
       "scripts/lib/imd-failure-evidence.mjs",
       "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -2637,6 +2808,7 @@
       "scripts/_upstash-rest.mjs",
       "scripts/lib/llm-telemetry.cjs",
       "scripts/lib/nms-notam.mjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -2694,7 +2866,7 @@
       "scripts/shared/compare-and-delete-script.cjs",
       "scripts/shared/country-names.json",
       "scripts/shared/judged-subject-terms.json",
-      "shared/country-names.json"
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "documentedAt": "tests/scripts-railway-nixpacks-no-escape-import.test.mts (pre-registry ENTRY_POINTS)"
   },
@@ -2773,6 +2945,7 @@
       "scripts/crawlable-developments.mjs",
       "scripts/lib/llm-telemetry.cjs",
       "scripts/shared/article-url.js",
+      "scripts/shared/brief-claim-rules.js",
       "scripts/shared/brief-llm-core.js",
       "scripts/shared/compare-and-delete-script.cjs",
       "scripts/shared/country-names.json",
@@ -2786,19 +2959,19 @@
       "shared/headline-publisher.js",
       "shared/brief-llm-core.js",
       "shared/brief-sections.js",
-      "shared/country-names.json",
-      "shared/iso3-to-iso2.json",
       "shared/news-credibility.js",
       "shared/publisher-families.js",
       "shared/publisher-name.js",
       "shared/source-provenance-declarations.ts",
       "shared/source-provenance.ts",
-      "shared/source-tiers.json",
+      "scripts/shared/source-tiers.json",
       "shared/syndication.js",
       "shared/telegram-channel-trust.ts",
       "shared/telegram-source-tiers.json",
       "shared/x-account-source-tiers.json",
-      "shared/x-account-trust.ts"
+      "shared/x-account-trust.ts",
+      "scripts/shared/syndication.js",
+      "scripts/lib/redis-byte-meter.cjs"
     ],
     "cronSchedule": null,
     "documentedAt": "demos/verification-desk/README.md#run-it-from-any-computer-hosted-with-a-login"
@@ -2822,6 +2995,7 @@
       "scripts/_upstash-rest.mjs",
       "scripts/lib/llm-telemetry.cjs",
       "scripts/lib/main-module.mjs",
+      "scripts/lib/redis-byte-meter.cjs",
       "scripts/nixpacks.toml",
       "scripts/package-lock.json",
       "scripts/package.json",
@@ -2831,5 +3005,55 @@
     ],
     "cronSchedule": "*/30 * * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#ukmto-incidents"
+  },
+  {
+    "entry": "scripts/seed-investigations.mjs",
+    "deployMode": "nixpacks-root-scripts",
+    "service": "seed-investigations",
+    "startCommand": "node seed-investigations.mjs",
+    "requiredEnv": [
+      "UPSTASH_REDIS_REST_URL",
+      "UPSTASH_REDIS_REST_TOKEN",
+      "CONVEX_SITE_URL",
+      "RELAY_SHARED_SECRET"
+    ],
+    "watchPatterns": [
+      "scripts/_env-file.mjs",
+      "scripts/_proxy-utils.cjs",
+      "scripts/_seed-contract.mjs",
+      "scripts/_seed-envelope-source.mjs",
+      "scripts/_seed-payload-codec.mjs",
+      "scripts/_seed-utils.mjs",
+      "scripts/_upstash-rest.mjs",
+      "scripts/lib/investigation-brier.mjs",
+      "scripts/lib/investigation-gauntlet.mjs",
+      "scripts/lib/investigation-sanitize.mjs",
+      "scripts/lib/_upstash-pipeline.mjs",
+      "scripts/lib/llm-chain.cjs",
+      "scripts/lib/llm-model-policy.cjs",
+      "scripts/lib/llm-telemetry.cjs",
+      "scripts/lib/main-module.mjs",
+      "scripts/lib/notification-webhook-ssrf.cjs",
+      "scripts/lib/zero-day-sensor-discovery.mjs",
+      "scripts/lib/zero-day-sensor-sandbox.mjs",
+      "scripts/nixpacks.toml",
+      "scripts/package.json",
+      "scripts/package-lock.json",
+      "scripts/railpack.json",
+      "scripts/seed-investigations.mjs",
+      "scripts/shared/brief-claim-rules.js",
+      "scripts/shared/brief-llm-core.js",
+      "scripts/shared/compare-and-delete-script.cjs",
+      "scripts/shared/investigation-domain-core.js",
+      "scripts/shared/notification-dedup.cjs",
+      "scripts/shared/publisher-families.js",
+      "scripts/shared/publisher-name.js",
+      "scripts/shared/story-identity.js",
+      "scripts/shared/text-analysis-core.js",
+      "scripts/shared/wire-reprints.js",
+      "scripts/lib/redis-byte-meter.cjs"
+    ],
+    "cronSchedule": "*/30 * * * *",
+    "documentedAt": "docs/plans/2026-11-30-0930-feat-living-investigations-discovery-loop-plan.md"
   }
 ]

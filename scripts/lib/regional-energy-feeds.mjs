@@ -190,7 +190,13 @@ export function parseOns(source) {
   const { header, records } = csv(source, ';');
   const map = { val_gerhidraulica: 'generation.hydro', val_gertermica: 'generation.thermal', val_gereolica: 'generation.wind', val_gersolar: 'generation.solar', val_carga: 'demand', val_intercambio: 'exchange.net' };
   columns(header, ['id_subsistema', 'din_instante', ...Object.keys(map)]);
-  return required(records.filter(row => row.id_subsistema === 'SIN').flatMap(row => Object.entries(map).map(([key, metric]) => observation(metric, iso(row.din_instante, '-03:00'), row[key], 'MW', 'SIN'))));
+  const points = required(records.filter(row => row.id_subsistema === 'SIN').flatMap(row => Object.entries(map)
+    // ONS leaves a cell blank when it has no reading for that hour.
+    .filter(([key]) => row[key].trim() !== '')
+    .map(([key, metric]) => observation(metric, iso(row.din_instante, '-03:00'), row[key], 'MW', 'SIN'))));
+  const missing = Object.values(map).filter(metric => !points.some(point => point.metric === metric));
+  if (missing.length) throw new Error(`ONS has no values for ${missing.join(', ')}`);
+  return points;
 }
 
 export function parseAnpTrade(source) {
@@ -569,43 +575,74 @@ const gridMw = (raw, source) => {
 };
 
 // EMS answers with PHP notices ahead of the JSON (and "null" for a day it lacks).
-const EMS_ORIGIN = 'https://transparency.ems.rs/balanceareaprofile';
-export const emsLiveUrl = day => `${EMS_ORIGIN}/aload/get_results.php?day=${validDay(day)}`;
-export const emsRealisedUrl = day => `${EMS_ORIGIN}/dload/get_results.php?day=${validDay(day)}`;
+// One endpoint serves today's operational hours and past days' realised load.
+export const emsLoadUrl = day => `https://transparency.ems.rs/balanceareaprofile/aload/get_results.php?day=${validDay(day)}`;
 export function emsJson(body) {
   const stripped = String(body).replace(/^(?:\s*<br \/>\s*<b>(?:Notice|Warning|Deprecated)<\/b>:[^\n]{0,500}\n?)*/, '').trim();
   try { return JSON.parse(stripped); } catch { throw new Error('Invalid EMS response'); }
 }
+
+// One hourly row of EMS's consolidated day: S01, S02, ... in order (23 to 25 on a DST change day).
+const isEmsHourRow = row => {
+  if (row === null || typeof row !== 'object' || Array.isArray(row)) return false;
+  const keys = Object.keys(row);
+  return keys.length >= 23 && keys.length <= 25 && keys.every((key, i) => key === `S${pad2(i + 1)}`);
+};
 
 // Today's operational hourly values ("Тренутна потрошња"): hour N of the day,
 // stamped with its local start time.
 export function parseEmsLive(payload, day) {
   if (payload === null) return [];
   if (!Array.isArray(payload) || payload.length > 25) throw new Error('Invalid EMS live load');
+  // For a day EMS no longer treats as today it answers [S01..S24 values, signed
+  // row], as its own page does for past days. Those are realised values, so
+  // there are no live hours to read.
+  if (payload.length === 2 && payload.every(isEmsHourRow)) return [];
   const compact = validDay(day).replaceAll('-', '');
+  // On a 24-hour day each row is numbered by its local hour plus one, so an
+  // hour EMS skips leaves a gap instead of shifting every later row. A DST
+  // change day keeps the positional numbering it has always been read with.
+  const hourNumbered = localDayStart(day) !== null;
   let previous = -1;
   const points = [];
   payload.forEach((row, i) => {
     const time = typeof row?.time === 'string' ? row.time.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}):00:00$/) : null;
-    if (row?.DATUMVREME !== `${compact}_${pad2(i + 1)}` || time?.[1] !== day || Number(time[2]) > 23 || Number(time[2]) < previous) throw new Error('Changed EMS live load row');
-    previous = Number(time[2]);
+    const hour = Number(time?.[2]);
+    const number = hourNumbered ? hour + 1 : i + 1;
+    if (row?.DATUMVREME !== `${compact}_${pad2(number)}` || time?.[1] !== day || hour > 23 || hour < previous || (hourNumbered && hour === previous)) {
+      throw new Error(`Changed EMS live load row: ${JSON.stringify(row)?.slice(0, 200)}`);
+    }
+    previous = hour;
     const start = wallClockUtc(day, previous * 60);
-    if (start !== null) points.push(observation('demand', new Date(start).toISOString(), gridMw(row.value, 'EMS'), 'MW', 'provisional'));
+    // Validated before the timestamp guard: a damaged value in the hour a DST
+    // change repeats is still a changed response, even though that hour is dropped.
+    const mw = gridMw(row.value, 'EMS');
+    if (start !== null) points.push(observation('demand', new Date(start).toISOString(), mw, 'MW', 'provisional'));
   });
   return points;
 }
 
-// Realised hourly load ("Остварена потрошња"), consolidated about two days
-// later: [D-1 forecast, [realised, unlabelled]]. Only the realised row is read.
-export function parseEmsRealised(payload, day) {
-  if (Array.isArray(payload) && payload.length === 1 && payload[0] === '') return [];
-  const realised = Array.isArray(payload) && Array.isArray(payload[1]) ? payload[1][0] : undefined;
-  if (realised === undefined || realised === null) return [];
+// Realised hourly load of a past day: [realised S01..S24, unlabelled signed
+// row]. Only the realised row is read. null, [] (yesterday, from local midnight
+// until EMS consolidates it in the morning), or the day still served as today's
+// DATUMVREME rows gives no consolidated day; any other shape is a changed
+// response and fails rather than silently dropping the realised day.
+export function parseEmsConsolidated(payload, day) {
+  if (payload === null || (Array.isArray(payload) && payload.length === 0)) return [];
+  if (Array.isArray(payload) && payload.every(row => typeof row?.DATUMVREME === 'string')) {
+    parseEmsLive(payload, day); // validates the rows; a damaged day fails instead of being skipped
+    return [];
+  }
   const keys = Array.from({ length: 24 }, (_, i) => `S${pad2(i + 1)}`);
-  if (typeof realised !== 'object' || Object.keys(realised).join() !== keys.join()) throw new Error('Changed EMS realised load row');
+  if (!(Array.isArray(payload) && payload.length === 2 && payload.every(isEmsHourRow)) || Object.keys(payload[0]).join() !== keys.join()) {
+    throw new Error(`Changed EMS consolidated load: ${JSON.stringify(payload)?.slice(0, 200)}`);
+  }
+  // Validated before the DST guard: a damaged value on a 23- or 25-hour day is
+  // still a changed response, even though that day is not published.
+  const values = keys.map(key => gridMw(payload[0][key], 'EMS'));
   const start = localDayStart(day);
   if (start === null) return [];
-  return keys.map((key, i) => observation('demand', hourStart(start, i), gridMw(realised[key], 'EMS'), 'MW'));
+  return values.map((value, i) => observation('demand', hourStart(start, i), value, 'MW'));
 }
 
 // NOS BiH: the production page's table, returned inside JSON by WordPress AJAX.
@@ -834,6 +871,25 @@ export function discoverFijiFuelPdfs(index) {
 const FJ_FUEL = { 'Motor Spirit': 'FJD/l', Premix: 'FJD/l', Kerosene: 'FJD/l', Diesel: 'FJD/l' };
 const FJ_LPG = { '4.5 Kg Cylinder': ['LPG 4.5 Kg Cylinder', 'FJD/4.5kg'], '12 Kg Cylinder': ['LPG 12 Kg Cylinder', 'FJD/12kg'], 'Bulk (Kg)': ['LPG Bulk', 'FJD/kg'], 'Autogas (Litre)': ['LPG Autogas', 'FJD/l'] };
 
+// True when one insertion, deletion or substitution turns a into b.
+function oneEditApart(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return a.slice(i + 1) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i) || a.slice(i) === b.slice(i + 1);
+}
+
+// FCCC's own headings carry typos ("DECEMEBER 2026", December 2026 release).
+// Accept a month name one edit off that keeps the first three letters; the
+// effective date still has to agree with it.
+function fijiHeadingMonth(word) {
+  const upper = word.toUpperCase();
+  const exact = EN_MONTHS.indexOf(upper);
+  if (exact >= 0) return exact + 1;
+  const near = EN_MONTHS.findIndex(m => m.slice(0, 3) === upper.slice(0, 3) && oneEditApart(upper, m));
+  return near >= 0 ? near + 1 : 0;
+}
+
 // Items come from pdfAllItems: the release's tables span page breaks.
 export function parseFijiFuel(items) {
   if (!Array.isArray(items) || !items.length) throw new Error('Empty FCCC PDF');
@@ -841,8 +897,9 @@ export function parseFijiFuel(items) {
   const headings = { fuel: null, lpg: null };
   const effectiveDates = [];
   for (const i of ordered) {
-    const h = i.text.match(new RegExp(`NEW APPROVED RETAIL (FUEL|LPG) PRICES? FOR (${EN_MONTH_RE}) (20\\d{2})`, 'i'));
-    if (h) headings[h[1].toLowerCase()] = `${h[3]}-${pad2(EN_MONTHS.indexOf(h[2].toUpperCase()) + 1)}`;
+    const h = i.text.match(/NEW APPROVED RETAIL (FUEL|LPG) PRICES? FOR ([A-Z]+) (20\d{2})/i);
+    const month = h ? fijiHeadingMonth(h[2]) : 0;
+    if (month) headings[h[1].toLowerCase()] = `${h[3]}-${pad2(month)}`;
     const e = i.text.trim().match(new RegExp(`^\\(Effective\\s+(\\d{1,2})\\s+(${EN_MONTH_RE})(?:\\s+(20\\d{2}))?\\)?$`, 'i'));
     if (e) effectiveDates.push({ day: Number(e[1]), month: EN_MONTHS.indexOf(e[2].toUpperCase()) + 1, year: e[3] ? Number(e[3]) : null });
   }

@@ -10,7 +10,10 @@ import { initTestI18n } from './helpers/i18n.mts';
 
 const { fuelData } = vi.hoisted(() => ({ fuelData: { current: null as unknown } }));
 
-vi.mock('@/services/bootstrap', () => ({ getHydratedData: () => fuelData.current }));
+vi.mock('@/services/bootstrap', () => ({
+  getHydratedData: () => fuelData.current,
+  ensureHydrated: async () => fuelData.current,
+}));
 vi.mock('@/services/generated-rpc-clients', () => ({
   EconomicServiceClient: class { listFuelPrices = async () => fuelData.current; },
 }));
@@ -88,6 +91,8 @@ describe('FuelPricesPanel row-level observation dates', () => {
     expect(gas!.textContent).not.toContain('Oct 1');
     expect(gas!.querySelector('.gb-observed-stale')).toBeNull();
   });
+
+  // #11877: "$2.616" read as per US gallon. The value is USD per litre.
 
   it('flags a monthly mean whose month ended more than a cycle ago, aged from month end', async () => {
     const [gas] = cells(await render(), 'Iceland');

@@ -266,13 +266,12 @@ export const GUARD_EXEMPT_FILES = new Set(['src/utils/safe-storage.ts']);
  * registry; do not duplicate those shrinking counts in this comment.
  */
 export const LEGACY_RAW_LOCAL_STORAGE = [
-  'src/App.ts :: localStorage.<member> x74',
+  'src/App.ts :: localStorage.<member> x72',
   'src/app/event-handlers.ts :: localStorage.<member> x5',
   'src/app/panel-layout.ts :: localStorage.<member> x9',
   'src/app/pro-activation-controller.ts :: <global>.localStorage x7',
   'src/bootstrap/sw-update.ts :: localStorage.<member> x1',
   'src/components/AviationCommandBar.ts :: localStorage.<member> x1',
-  'src/components/ChatAnalystPanel.ts :: <global>.localStorage x2',
   'src/components/ConsumerPricesPanel.ts :: localStorage.<member> x2',
   'src/components/GlobeMap.ts :: localStorage.<member> x2',
   'src/components/InsightsPanel.ts :: localStorage.<member> x1',
@@ -300,7 +299,7 @@ export const LEGACY_RAW_LOCAL_STORAGE = [
   'src/services/i18n.ts :: localStorage.<member> x3',
   'src/services/live-stream-settings.ts :: localStorage.<member> x2',
   'src/services/map-mode-preference.ts :: localStorage.<member> x1',
-  'src/services/market-watchlist.ts :: localStorage.<member> x6',
+  'src/services/market-watchlist.ts :: localStorage.<member> x4',
   'src/services/mission-presets.ts :: localStorage.<member> x7',
   'src/services/persistent-cache.ts :: localStorage.<member> x3',
   'src/services/referral-capture.ts :: localStorage.<member> x7',

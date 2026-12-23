@@ -25,6 +25,8 @@
   visibility: visible;
 }
 
+body.map-fullscreen-active .country-deep-dive { z-index: 10004; }
+
 .country-deep-dive.maximized {
   position: fixed;
   inset: 0;
@@ -481,12 +483,6 @@
 .cdp-maritime-port {
   font-weight: 500;
   color: var(--text);
-}
-
-.cdp-maritime-anomaly {
-  margin-left: 4px;
-  color: var(--semantic-elevated-text, var(--semantic-elevated));
-  font-size: calc(12px * var(--wm-panel-effective-scale, 1));
 }
 
 .cdp-maritime-trend.cdp-trend-up {
@@ -2057,7 +2053,7 @@
 .cdp-reading-modes { display: flex; border: 1px solid var(--border); border-radius: 5px; padding: 3px; }
 .cdp-reading-modes button { background: transparent; border: 0; color: var(--text-muted); padding: 8px 16px; border-radius: 3px; cursor: pointer; }
 .cdp-reading-modes button[aria-pressed="true"] { background: var(--surface-hover); color: var(--text); }
-.cdp-topic-nav { display: flex; gap: 24px; overflow-x: auto; border-bottom: 1px solid var(--border); scrollbar-width: thin; }
+.cdp-topic-nav { display: flex; gap: 24px; padding-right: 46px; overflow-x: auto; border-bottom: 1px solid var(--border); scrollbar-width: thin; }
 .cdp-topic-nav button { flex: 0 0 auto; background: none; border: 0; padding: 14px 0; font-size: 12px; color: var(--text-muted); cursor: pointer; }
 .cdp-topic-nav button[aria-current="page"] { color: var(--text); box-shadow: inset 0 -2px var(--green); }
 .cdp-load-status { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; padding: 13px 0; font-size: 11px; color: var(--text-muted); border-bottom: 1px solid var(--border); }
@@ -2078,6 +2074,16 @@
 .cdp-trend { text-transform: capitalize; }
 .cdp-assessment-text { font-size: calc(14px * var(--wm-panel-effective-scale, 1)); line-height: 1.8; max-width: 80ch; }
 .cdp-shell[data-brief-topic="overview"] .cdp-assessment-text { font-size: calc(16px * var(--wm-panel-effective-scale, 1)); }
+.cdp-brief-headlines { display: flex; flex-direction: column; margin-top: 18px; }
+.cdp-brief-headlines[hidden] { display: none; }
+.cdp-brief-headlines:first-child { margin-top: 0; }
+.cdp-brief-headlines-title { margin: 0 0 4px; font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1)); font-weight: var(--fw-regular); color: var(--text-muted); }
+.cdp-brief-headline { display: flex; flex-direction: column; padding: 10px 0; color: inherit; text-decoration: none; border-bottom: 1px solid var(--border-subtle); }
+.cdp-brief-headline .cdp-news-title { color: var(--text); }
+.cdp-brief-headline .cdp-news-meta { margin-top: 4px; color: var(--text-muted); }
+.cdp-brief-headline[href]:hover .cdp-news-title { text-decoration: underline; text-underline-offset: 3px; }
+.cdp-brief-access { margin-top: 20px; }
+.cdp-brief-access:first-child { margin-top: 0; }
 .cdp-inline-action { color: var(--green-text, var(--green)); border: 0; padding: 4px 0; background: none; cursor: pointer; text-align: left; font-size: 12px; text-decoration: underline; text-underline-offset: 4px; }
 .cdp-reading-grid { display: grid; grid-template-columns: 175px minmax(0, 1fr); gap: 30px; align-items: start; }
 .cdp-shell[data-brief-topic="overview"] .cdp-reading-grid { grid-template-columns: minmax(0, 1fr); }
@@ -2352,9 +2358,9 @@
 .country-history-controls select { background: var(--bg); color: var(--text); border: 1px solid var(--border); padding: 5px; }
 .country-history-legend, .country-history-detail { font-size: 12px; color: var(--text-dim); overflow-wrap: anywhere; }
 .country-history-notice { color: var(--semantic-warning, #e6b85c); }
+.country-history-snapshot-note { color: var(--text-muted); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); margin-top: 2px; }
 .country-history-chart { width: 100%; height: auto; display: block; }
 .country-history-chart circle { cursor: pointer; }
-.country-history-chart circle:focus-visible { outline: 2px solid var(--accent); }
 .country-history-cii { stroke: var(--semantic-warning, #e6b85c); fill: var(--semantic-warning, #e6b85c); stroke-width: 2; }
 .country-history-resilience { stroke: var(--semantic-positive, #69bdb4); fill: var(--semantic-positive, #69bdb4); stroke-width: 2; }
 .country-history-dates { display: flex; gap: 5px; overflow-x: auto; padding: 6px 0; }

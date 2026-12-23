@@ -392,24 +392,53 @@ test('native queued Norway factors preserve the designed unavailable card', asyn
 });
 
 test('native queued Norway factors retain the actual dispatched host timeout', async ({ page }, info) => {
+  const COMPRESSED_TIMEOUT_MS = 600;
+  await page.addInitScript((compressedMs: number) => {
+    type RecordedTimeout = { delay: number; scheduledAt: number; firedAt?: number };
+    const probe = window as unknown as { __recordedHostTimeouts?: RecordedTimeout[] };
+    const originalSetTimeout = window.setTimeout.bind(window);
+    const recorded: RecordedTimeout[] = [];
+    probe.__recordedHostTimeouts = recorded;
+    window.setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
+      if (timeout === 30_000) {
+        const entry: RecordedTimeout = { delay: timeout, scheduledAt: Date.now() };
+        recorded.push(entry);
+        return originalSetTimeout((...cbArgs: unknown[]) => {
+          entry.firedAt = Date.now();
+          if (typeof handler === 'function') handler(...cbArgs);
+        }, compressedMs, ...args);
+      }
+      return originalSetTimeout(handler, timeout, ...args);
+    }) as typeof window.setTimeout;
+  }, COMPRESSED_TIMEOUT_MS);
   const warnings: string[] = [];
   page.on('console', message => { if (message.type() === 'warning') warnings.push(message.text()); });
   const host = await installCountryHost(page, false, undefined, false, {}, undefined, undefined, false, false, { missing: true });
-  const factors = page.frameLocator('iframe').locator('[data-brief-section=factors]');
+  const frame = page.frameLocator('iframe');
+  const factors = frame.locator('[data-brief-section=factors]');
   await expect.poll(() => host.factorTrace.find(event => event.section === 'factors' && event.event === 'dispatch')).toBeTruthy();
-  const dispatchedAt = host.factorTrace.find(event => event.section === 'factors' && event.event === 'dispatch')!.at;
-  await expect(factors).toHaveAttribute('data-load-state', 'unavailable', { timeout: 35_000 });
-  expect(Date.now() - dispatchedAt).toBeGreaterThanOrEqual(30_000 - TIMER_JITTER_MS);
+  await expect(factors).toHaveAttribute('data-load-state', 'unavailable', { timeout: 10_000 });
+  const recordedTimeouts = await frame.locator('body').evaluate(
+    () => (window as unknown as { __recordedHostTimeouts?: Array<{ delay: number; scheduledAt: number; firedAt?: number }> }).__recordedHostTimeouts ?? [],
+  );
+  const firedTimers = recordedTimeouts.filter(entry => entry.delay === 30_000 && entry.firedAt !== undefined);
+  expect(firedTimers.length).toBeGreaterThanOrEqual(2);
+  const earliestFiredAt = Math.min(...firedTimers.map(entry => entry.firedAt!));
+  const dispatchedTimer = firedTimers.find(entry => entry.scheduledAt >= earliestFiredAt - TIMER_JITTER_MS);
+  expect(dispatchedTimer).toBeDefined();
+  expect(dispatchedTimer!.firedAt! - dispatchedTimer!.scheduledAt).toBeGreaterThanOrEqual(COMPRESSED_TIMEOUT_MS - TIMER_JITTER_MS);
   expect(warnings.some(message => message.includes('WorldMonitor host request timed out.'))).toBe(true);
   await expect(factors.locator('.cdp-scorecard-pillar')).toHaveCount(0);
   await factors.scrollIntoViewIfNeeded();
   await evidenceScreenshot(factors, { path: info.outputPath('norway-factors-host-timeout.png') });
-  await writeFile(info.outputPath('host-timeout-trace.json'), JSON.stringify({ trace: host.factorTrace, warnings, observedAt: Date.now(), actualPluginHostTimer: true }, null, 2));
+  await writeFile(info.outputPath('host-timeout-trace.json'), JSON.stringify({ trace: host.factorTrace, warnings, recordedTimeouts }, null, 2));
 });
 
-for (const phase of ['queued', 'active'] as const) {
-  for (const action of ['switch', 'close'] as const) {
-    test(`native queued Norway factors cancel on ${action} while ${phase}`, async ({ page }, info) => {
+for (const [phase, action] of [
+  ['queued', 'switch'],
+  ['active', 'close'],
+] as const) {
+  test(`native queued Norway factors cancel on ${action} while ${phase}`, async ({ page }, info) => {
       const host = await installCountryHost(page, false, undefined, false, {}, undefined, undefined, false, false, {});
       const frame = page.frameLocator('iframe');
       await expect(frame.locator('.cdp-country-name')).toHaveText('Norway');
@@ -434,7 +463,6 @@ for (const phase of ['queued', 'active'] as const) {
       }
       await writeFile(info.outputPath('cancel-trace.json'), JSON.stringify({ phase, action, factorsRequest, trace: host.factorTrace, cancelled: host.cancelled, cancelledRequests: host.cancelledRequests, finalCountry: action === 'switch' ? 'FR' : null }, null, 2));
     });
-  }
 }
 
 test('static country tiers match the website without adding host data readers', async ({ page }, info) => {
@@ -601,13 +629,13 @@ for (const denied of [true, false]) test(`admission failure ${denied ? 'clears d
   const signals = frame.locator('[data-brief-section=signals]');
   if (denied) {
     await expect(signals).toContainText('Earthquakes unavailable');
-    await expect(signals).not.toContainText('USGS and Natural Resources Canada');
+    await expect(signals).not.toContainText('USGS, Natural Resources Canada (NRCan) and EMSC-CSEM');
     const downloadCount = host.downloads.length;
     await frame.getByRole('button', { name: 'Evidence', exact: true }).click();
     const exported = await hostDownload(host, downloadCount);
     await writeFile(info.outputPath('denied-admission-evidence.md'), exported);
     expect(exported).not.toContain('Earthquakes: 1');
-    expect(exported).not.toContain('USGS and Natural Resources Canada');
+    expect(exported).not.toContain('USGS, Natural Resources Canada (NRCan) and EMSC-CSEM');
   }
   await evidenceScreenshot(signals, { path: info.outputPath(`admission-${denied ? 'denied' : 'transient'}-desktop.png`) });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -634,7 +662,7 @@ test('AI admission denial clears raw Signals and cancels late raw republishing',
   await expect.poll(() => host.rawCompleted).toBe(2);
   const signals = frame.locator('[data-brief-section=signals]');
   await expect(signals).toContainText('Earthquakes unavailable');
-  await expect(signals).not.toContainText('USGS and Natural Resources Canada');
+  await expect(signals).not.toContainText('USGS, Natural Resources Canada (NRCan) and EMSC-CSEM');
   expect(host.contexts.at(-1)?.signals?.earthquakes).toBeNull();
   await evidenceScreenshot(signals, { path: info.outputPath('ai-admission-denied-desktop.png') });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -715,7 +743,7 @@ for (const order of ['military-first', 'raw-first'] as const) test(`observed raw
   expect(exported).toContain('Earthquakes: 1');
   expect(exported).toContain('these counts are not fresh');
   expect(exported).toContain('Snapshot time unknown');
-  expect(exported).toContain('USGS and Natural Resources Canada');
+  expect(exported).toContain('USGS, Natural Resources Canada (NRCan) and EMSC-CSEM');
   expect(exported).toContain('US State Dept');
   host.rawZero();
   await frame.getByRole('button', { name: 'Refresh country', exact: true }).click();

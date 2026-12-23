@@ -16,7 +16,9 @@ constructed inline with the actual national workbook headers and units.
 
 Batch 2 fixtures (`evn-*`, `korem.json`, `coes.json`, `iccc-*`,
 `fccc-*`) were captured on 2026-10-31 with the WorldMonitor User-Agent, except
-`iccc-post-2026-11.json`, captured on 2026-11-07. The ICCC
+`iccc-post-2026-11.json`, captured on 2026-11-07, and
+`fccc-items-2026-12.json`, captured on 2026-12-02 from the December release,
+whose LPG heading reads "DECEMEBER". The ICCC
 responses are unmodified. The EVN pages are trimmed to the bulletin list and
 bulletin body; each starts with a comment naming its source URL and capture
 time. `coes.json` wraps the unmodified response with its capture time and POST
@@ -33,7 +35,7 @@ the newest 40 dated rows and the source and note rows. Dates are stored as
 The Western Balkan grid fixtures (#10051) were captured on 2026-11-26 with the
 WorldMonitor User-Agent and are unmodified responses: `ems-live-2026-11-26.json`
 and `ems-live-2026-11-25.txt` (a PHP notice and `null`) from EMS's
-`aload/get_results.php`, `ems-realised-2026-11-2{4,5}.json` and
+`aload/get_results.php`, `ems-realised-2026-11-24.json` and
 `ems-realised-2026-10-25.json` (a DST change day) from `dload/get_results.php`,
 and `nosbih-2026-*.json` from the NOS BiH AJAX POST for 24 November (complete),
 26 November (partly metered) and 25 October (23 rows). `mepso-items-2026-11-23.json`
@@ -42,15 +44,36 @@ holds the text items of MEPSO's report for 23 November 2026, and
 values are read directly from these responses; MEPSO's totals were checked
 against the sum of their hourly figures and the report's energy balance.
 
+`ems-live-2026-11-24-consolidated.json` is EMS's unmodified `aload/get_results.php`
+response for 24 November, captured on 2026-12-06 with the WorldMonitor
+User-Agent. For a day it no longer treats as today, EMS answers with this wide
+shape (hourly values S01 to S24, then a signed row) instead of the
+`DATUMVREME` rows; its first row equals the realised row in
+`ems-realised-2026-11-24.json`.
+
+The seeder no longer reads `dload/get_results.php`: from 2026-12-16 it answered
+every day with a PHP fatal error, and `aload/get_results.php` serves the same
+realised row. The two `ems-realised` fixtures remain as the record of that match.
+
+`ems-live-2026-12-08-gap.json` is EMS's unmodified `aload/get_results.php`
+response for 8 December, captured on 2026-12-08 with a WorldMonitor
+User-Agent. It skips the 14:00 local hour: row `20261208_14` (13:00) is
+followed by `20261208_16` (15:00), and the hour was still missing four hours
+later.
+
 Batch 3 fixtures (#10051) were captured on 2026-11-02 with the WorldMonitor
 User-Agent. `qatarenergy-items.json`, `erb-items-2026-11.json`,
 `anptl-items-2026-10-20.json` and `doe-ncr-items-2026-10-27.json` hold the text
 items extracted from every page of the provider PDFs. `erb-posts.json`,
-`anptl-posts.json`, `anptl-post-12450.json`, `npa-media-*.json` and
+`anptl-posts.json`, `anptl-post-12450.json` and
 `sonabhy-tarifs.json` are unmodified REST responses. `npa-expump-2026-10-16.json`
-holds the newest sheet of the ex-pump workbook and
-`npa-indicators-2026-10-20.json` the indicator sheet, as cell values with dates
+holds the newest sheet of the ex-pump workbook, as cell values with dates
 stored as `{ "date": ISO }`; the tests rebuild workbooks from these rows.
+`npa-documents-expump.json` is the unmodified first page of NPA's
+industry-data documents portal (`NPA_DOCUMENTS_URL`), captured on 2026-12-19
+after the portal replaced the WordPress media library.
+`npa-industry-data.html` is the payload fragment of `NPA_INDUSTRY_DATA_URL` that
+holds the price floors, captured on 2026-12-20 with staff ids removed.
 `sonabhy-page.html` keeps only the page's Nuxt state script tag and
 `sonabhy-state.js` is that state. `zera-home.html` is trimmed to the price
 widget, `creg-page.html` to the three newest price tables, `doe-ncr-page.html`
@@ -81,3 +104,35 @@ at 2024-02-06 12:00 UTC.
 national and county means (92: 31.11 national, 31.2 Taipei; 95: 32.54; diesel:
 29.74; LPG: 768.01 national, 844 Taipei, 1000 Lienchiang) were computed from the
 JSON independently with Python, weighting groups by surveyed stations.
+
+`osinergmin-dmin-2026-11-29.csv` (#11559) is an excerpt of Osinergmin's SCOP
+daily retail-distributor price register
+(`https://www.osinergmin.gob.pe/seccion/centro_documental/hidrocarburos/SCOP/SCOP-DOCS/Reporte-Diario/CL-Registro-precios-DMIN.csv`)
+as read on 2026-11-30: the header, every row within 30 days of the newest
+registration (2026-11-29), five older distributor rows and three service-station
+rows, with fixed-width trailing cell padding shortened from ~20 KB per row to
+two spaces. Its expected per-distributor midpoint medians for 2026-11-29
+(Diesel B5 S-50: 23.55, DIESEL B5: 22.98, PETRÓLEO INDUSTRIAL Nº 6: 15.63,
+PETRÓLEO INDUSTRIAL Nº 500: 15.36 PEN/gal) were computed independently from the
+full live file.
+
+`anre-261209.xlsx` (#12569) is ANRE's weekly detail workbook for the 9 Dec 2026
+release (`261209.xlsx`), fetched on 2026-12-15 with a browser User-Agent and the
+results page as Referer. `anre-results-2026-12-15.html` is that page's weekly
+retail section from the same fetch. The prefecture sheet's 7 Dec 2026 survey
+reads 182.7 yen/l high-octane, 171.8 regular and 161.5 diesel nationally, and
+kerosene at 2,630 yen per 18 litres at the pump and 2,822 delivered. Tokyo
+regular is 172.1 and Hokkaido regular is 172.6. `anre-results-2026-12-20.html`
+is the same weekly section fetched on 2026-12-20, after the site moved its files
+to `/files/<serial>.xlsx`.
+
+`eppo-rows-2026-12-11.json` (#12061) holds the first sheet (rows 2 to 18) of
+EPPO's daily price-structure workbook `pt-price-st-2026-12-11.xlsx` as read on
+2026-12-13, with the sheet date cell stored as `{ date }` like the other
+workbook fixtures. `eppo-media.json` is the WordPress media search for
+`pt-price-st` on the same day: the 2026-12-11 workbook is the newest, and the
+2026-12-08 file was uploaded twice (`pt-price-st-2026-12-8.xlsx` and the
+`-8-1` copy). Expected Bangkok retail prices for 2026-12-11 (Gasohol 95 E10
+38.19, Gasohol 91 37.82, Gasohol 95 E20 29.6, Gasohol 95 E85 31.38, premium ULG
+95 47.68, diesel 39.34, diesel B20 32.9 THB/l; LPG 25.866753 THB/kg) are read
+from the file directly.

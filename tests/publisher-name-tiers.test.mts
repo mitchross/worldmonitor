@@ -84,12 +84,17 @@ describe('digest and relay resolve one tier for every publisher the digest names
     assert.deepEqual(mismatches, []);
   });
 
-  it('a Middle East Eye copy from a topic feed scores as tier 2 and reaches the realtime bar', () => {
+  it('a Middle East Eye copy from a topic feed scores as tier 2 (83 lone, 86 corroborated past global bar)', () => {
     const { served } = servedFromTopicFeed('Middle East Eye');
     assert.equal(served.originPublisher, 'Middle East Eye');
     const score = relayScoreForLoneCriticalCopy('Middle East Eye');
     assert.equal(score, 83);
-    assert.ok(reachesRealtimeRules('critical', score));
+    assert.equal(reachesRealtimeRules('critical', score), false);
+    const corroborated = relay.score('critical', relaySourceFor(served), 2, Date.now(), {
+      title: TITLE, classSource: 'llm', entityCorroborationCount: 0,
+    });
+    assert.equal(corroborated, 86);
+    assert.ok(reachesRealtimeRules('critical', corroborated));
   });
 });
 
@@ -98,15 +103,27 @@ describe('a leading "The" names the same publisher (#10977)', () => {
     assert.equal(servedFromTopicFeed('The Times of India').served.originPublisher, 'Times of India');
   });
 
-  it('a lone critical "The Times of India" copy scores 83 through the relay and reaches the realtime bar', () => {
+  it('a lone critical "The Times of India" copy scores 83 (tier 2) and clears the global bar once corroborated (86)', () => {
     const score = relayScoreForLoneCriticalCopy('The Times of India');
     assert.equal(score, 83);
-    assert.ok(reachesRealtimeRules('critical', score));
+    assert.equal(reachesRealtimeRules('critical', score), false);
+    const corroborated = relay.score('critical', relaySourceFor(servedFromTopicFeed('The Times of India').served), 2, Date.now(), {
+      title: TITLE, classSource: 'llm', entityCorroborationCount: 0,
+    });
+    assert.equal(corroborated, 86);
+    assert.ok(reachesRealtimeRules('critical', corroborated));
   });
 
   it('the article folds both ways: "Jordan Times" resolves to the key "The Jordan Times"', () => {
-    assert.equal(servedFromTopicFeed('Jordan Times').served.originPublisher, 'The Jordan Times');
-    assert.equal(relayScoreForLoneCriticalCopy('Jordan Times'), 83);
+    const served = servedFromTopicFeed('Jordan Times').served;
+    assert.equal(served.originPublisher, 'The Jordan Times');
+    assert.equal(relay.tier(relaySourceFor(served)), 2);
+    // "The Jordan Times" is a local country-coverage opt-in, so an uncorroborated
+    // copy stays at 78 (local tier) until a second publisher lifts it to 86.
+    assert.equal(relayScoreForLoneCriticalCopy('Jordan Times'), 78);
+    assert.equal(relay.score('critical', relaySourceFor(served), 2, Date.now(), {
+      title: TITLE, classSource: 'llm', entityCorroborationCount: 0,
+    }), 86);
   });
 
   it('the digest credits "The Times of India" with the credibility of "Times of India"', () => {

@@ -2,7 +2,7 @@ import { Panel } from './Panel';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import type { UnhcrSummary, CountryDisplacement, CrossBorderData, CrossBorderSituation, DisplacementEventCountrySummary, DisplacementEventsData, InternalDisplacementData, InternalDisplacementOperation } from '@/services/displacement';
 import { formatPopulation } from '@/services/displacement';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { renderFollowedOnlyChip, type FollowedOnlyChipHandle } from '@/utils/followed-only-chip';
 import { isFollowed, subscribe as subscribeFollowed } from '@/services/followed-countries';
 import { toIso2 } from '@/utils/country-codes';
@@ -38,7 +38,6 @@ export class DisplacementPanel extends Panel {
       showCount: true,
       trackActivity: true,
       infoTooltip: t('components.displacement.infoTooltip'),
-      defaultRowSpan: 2,
     });
     this.scopeFilter = new PanelScopeFilter({ content: this.content, onChange: () => this.renderContent() });
     this.showLoading(t('common.loadingDisplacement'));
@@ -231,9 +230,9 @@ export class DisplacementPanel extends Panel {
       { label: t('components.displacement.total'), value: formatPopulation(g.total), cls: 'disp-stat-total' },
     ];
     return stats.map(s =>
-      `<div class="disp-stat-box ${s.cls}">
-        <span class="disp-stat-value">${s.value}</span>
-        <span class="disp-stat-label">${s.label}</span>
+      `<div class="disp-stat-box panel-stat ${s.cls}">
+        <span class="disp-stat-value panel-stat-value">${s.value}</span>
+        <span class="disp-stat-label panel-stat-label">${s.label}</span>
       </div>`
     ).join('');
   }
@@ -348,7 +347,7 @@ export class DisplacementPanel extends Panel {
       const source = s.source || 'UNHCR Operational Data Portal';
       const sourceLink = /^https:\/\//.test(s.sourceUrl) ? `<a href="${escapeHtml(s.sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source)}</a>` : escapeHtml(source);
       const windows = s.last7Days !== undefined || s.last30Days !== undefined
-        ? `${s.last7Days === undefined ? '—' : s.last7Days.toLocaleString('en-US')} / ${s.last30Days === undefined ? '—' : s.last30Days.toLocaleString('en-US')}` : '';
+        ? `${s.last7Days === undefined ? '—' : s.last7Days.toLocaleString(getLocale())} / ${s.last30Days === undefined ? '—' : s.last30Days.toLocaleString(getLocale())}` : '';
       if (windows) { change = windows; period = t('components.displacement.last7And30'); }
       if (s.changePct !== undefined) period += ` (${s.changePct > 0 ? '+' : ''}${s.changePct.toFixed(0)}%)`;
       return `<tr class="disp-row" data-lat="${s.lat ?? ''}" data-lon="${s.lon ?? ''}" tabindex="0">

@@ -117,6 +117,7 @@ export const CHINA_CORRIDOR_DIRECTIONAL_HISTORY_KEY =
 
 export const ENERGY_MIX_KEY_PREFIX = 'energy:mix:v1:';
 export const ENERGY_EXPOSURE_INDEX_KEY = 'energy:exposure:v1:index';
+export const EU_GAS_STORAGE_KEY = 'economic:eu-gas-storage:v1';
 export const GAS_STORAGE_KEY_PREFIX = 'energy:gas-storage:v1:';
 export const GAS_STORAGE_COUNTRIES_KEY = 'energy:gas-storage:v1:_countries';
 export const ELECTRICITY_KEY_PREFIX = 'energy:electricity:v1:';
@@ -179,6 +180,7 @@ export const CHOKEPOINT_STATUS_KEY = 'supply_chain:chokepoints:v4' as const;
  * The authored source lives in shared/ so the publisher can consume it too.
  */
 export { BOOTSTRAP_CACHE_KEYS, BOOTSTRAP_TIERS } from '../../shared/bootstrap-tier-keys.js';
+export { isMultiKeyReadableKey } from '../../shared/bootstrap-tier-keys.js';
 
 export const PORTWATCH_PORT_ACTIVITY_KEY_PREFIX = 'supply_chain:portwatch-ports:v1:';
 export const PORTWATCH_PORT_ACTIVITY_COUNTRIES_KEY = 'supply_chain:portwatch-ports:v1:_countries';
