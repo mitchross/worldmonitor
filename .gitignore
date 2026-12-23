@@ -170,3 +170,10 @@ src-tauri/notices/*
 !src-tauri/notices/.gitkeep
 
 !vendor/vercel-og/dist/
+
+# Uphill run reports (.agents/uphill/ holds the config)
+.uphill/
+
+# Local API performance harness build outputs and transient k6 summaries
+perf/.dist/
+perf/results/

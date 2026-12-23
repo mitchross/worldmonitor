@@ -42,7 +42,7 @@ MCP Apps 在托管工具调用后，把 WorldMonitor UI 渲染到 MCP 宿主内�
 | `ui://worldmonitor/chokepoint-monitor-v2.html` | `get_chokepoint_status` | 咽喉要道监视器（交互式） | 按咽喉要道划分的通行摘要、周环比变化、油轮构成和风险等级徽章。 |
 | `ui://worldmonitor/news-intelligence-v2.html` | `get_news_intelligence` | 新闻情报（交互式） | AI 分类的头条报道，附带类别、警报标记、国家、来源背景、快照状态，以及明确的已加载或样本数量。 |
 | `ui://worldmonitor/conflict-events-v2.html` | `get_conflict_events` | 冲突事件（交互式） | 来自 UCDP 的活跃武装冲突事件（交战方、暴力类型、国家、死亡人数、日期）。 |
-| `ui://worldmonitor/natural-disasters-v3.html` | `get_natural_disasters` | 自然灾害（交互式） | 近期 M4.5+ 地震（USGS 与加拿大地震局 / NRCan：震级、地点、时间、来源）和活跃野火（NASA FIRMS），分组展示。 |
+| `ui://worldmonitor/natural-disasters-v3.html` | `get_natural_disasters` | 自然灾害（交互式） | 近期 M4.5+ 地震（USGS、加拿大地震局 / NRCan 与 EMSC：震级、地点、时间、来源）和活跃野火（NASA FIRMS），分组展示。 |
 | `ui://worldmonitor/prediction-markets-v3.html` | `get_prediction_markets` | 预测市场（交互式） | 按类别（地缘政治、科技、金融）分组的事件合约赔率，每个市场附带一个概率条。完整响应投影和摘要样本保留已加载的合约及快照信息。缺失或无效的类别会明确标记为不可用或未包含；未知的新鲜度也会明确显示。 |
 | `ui://worldmonitor/forecasts-v3.html` | `get_forecast_predictions` | 预测（交互式） | 以概率卡片形式呈现的 AI 生成的地缘政治和经济预测（标题、领域、地区）。 |
 
@@ -77,7 +77,7 @@ View -> Host: ui/notifications/size-changed
 新闻与地图视图（`open_news_dashboard`，`ui://worldmonitor/news-dashboard-v5.html`）和国家视图（`open_country_brief`，`ui://worldmonitor/country-view-v5.html`）可以在对话旁边或全屏打开。其他视图只以内联方式渲染。`-v4`、`-v3`、`-v2` 及原始 URI 仍作为已安装元数据的私有读取别名。
 
 - 每个视图在 `ui/initialize` 中声明 `appCapabilities.availableDisplayModes: ["inline", "fullscreen"]`。
-- 它们的 `resources/read` 内容项携带 `_meta.ui.preferredDisplayMode: "fullscreen"`，因此 Claude 调用关联工具时会在侧边面板中打开它们。这些内容项还携带 `_meta["openai/ui"]`，其中 `availableDisplayModes: ["inline", "fullscreen"]`、`preferredDisplayMode: "fullscreen"`，ChatGPT 会在视图初始化之前读取它；缺少该字段时 ChatGPT 以内联方式渲染。忽略这两个字段的宿主，以及窄到无法显示侧边面板的窗口，会以内联方式渲染视图。
+- 它们的 `resources/read` 内容项携带 `_meta.ui.preferredDisplayMode: "fullscreen"`，因此 Claude 调用关联工具时会在侧边面板中打开它们。这些内容项还携带 `_meta["openai/ui"]`，其中 `availableDisplayModes: ["inline", "fullscreen"]`、`preferredDisplayMode: "fullscreen"`，ChatGPT 会在视图初始化之前读取它；缺少该字段时 ChatGPT 以内联方式渲染。忽略这些资源字段的宿主，以及窄到无法显示侧边面板的 Claude 或 ChatGPT 窗口，会以内联方式渲染视图。在 `tools/list` 中，这两个工具还声明 `_meta["com.google.antigravity/ui"].entrypoints`（`aux_pane` 和 `global`），Antigravity App 始终在侧边面板或左侧边栏的 **Plugins** 全屏视图中打开它们，而不会内联渲染。
 - 当 `hostContext.availableDisplayModes` 包含 `fullscreen` 且视图为内联时，视图显示“Expand”按钮。点击会立即发送 `mode: "fullscreen"` 的 `ui/request-display-mode`，因为宿主会拒绝不是由点击或按键触发的显示模式请求。如果宿主返回其他模式，布局保持不变，状态行显示“Full screen is not available here. The view stays in the conversation.”
 - Claude 将侧边面板和全屏都报告为 `displayMode: "fullscreen"`，只有 `containerDimensions` 不同。在该模式下，视图填满报告的高度并在其中滚动，将 `safeAreaInsets` 用作内边距，并停止发送 `ui/notifications/size-changed`。回到内联后，视图重新报告内容高度。布局断点来自 CSS 媒体查询，它们测量的正是宿主报告的 iframe 宽度。
 - 每个视图在加载地图或分区数据之前发送 `ui/notifications/initialized`，并暂存界面构建完成前到达的工具结果。如果 `initialized` 到达过晚，Claude 会将视图移出侧边面板或全屏。

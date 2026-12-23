@@ -21,7 +21,7 @@ import { aiRoutingCacheSuffix, resolveAiRouting, toLlmRoutingPolicy } from '../.
 import { sanitizeForPromptLine } from '../../../_shared/llm-sanitize.js';
 import { buildDeductionPrompt, postProcessDeductionOutput } from './deduction-prompt';
 import { isCallerPremium } from '../../../_shared/premium-check';
-import { markUnservedLlmResponse } from '../../../_shared/response-headers';
+import { markLlmProviderAccepted, markUnservedLlmResponse } from '../../../_shared/response-headers';
 
 const PREDICTION_BOOTSTRAP_KEY = 'prediction:markets-bootstrap:v1';
 const MAX_PREDICTION_MARKETS = 7;
@@ -198,8 +198,14 @@ export async function deductSituation(
                 enableReasoning: false,
                 timeoutMs: DEDUCT_TIMEOUT_MS,
                 stage: 'deduct-situation',
+                // An analysis cut off at maxTokens is cached for an hour as
+                // complete; treat it as a failed attempt instead.
+                retryOnLengthLimit: true,
                 systemAppend: framework || undefined,
                 routingPolicy: toLlmRoutingPolicy(aiRouting),
+                // A billed reply keeps the gateway's quota slot charged even
+                // if it yields no analysis.
+                onProviderAccepted: () => markLlmProviderAccepted(ctx.request),
             });
 
             if (!result) return null;

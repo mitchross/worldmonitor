@@ -37,6 +37,11 @@ if [ -z "${UPSTASH_REDIS_REST_TOKEN:-}" ]; then
 fi
 export UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN
 
+# The Compose stack ships no notification-relay worker, so seeders do not queue
+# notification events unless .env says a worker is attached (#12779).
+RELAY_NOTIFICATIONS_ENABLED="${RELAY_NOTIFICATIONS_ENABLED:-false}"
+export RELAY_NOTIFICATIONS_ENABLED
+
 # Source API keys from docker-compose.override.yml if present (values in .env
 # are already loaded above). These keys are configured for the container but
 # seeders run on the host.
@@ -122,6 +127,11 @@ ok=0 fail=0 skip=0 timedout=0
 
 for f in "$SCRIPT_DIR"/seed-*.mjs; do
   name="$(basename "$f")"
+  # Dedicated weekly methodology validation bundle (Dockerfile.seed-bundle-resilience-validation):
+  # requires tsx's ESM loader in NODE_OPTIONS, server/ + data/, and a writable docs/ validation dir.
+  case "$name" in
+    seed-bundle-resilience-validation.mjs) continue ;;
+  esac
   printf "→ %s ... " "$name"
   output=$(run_seed "$f")
   rc=$?

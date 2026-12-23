@@ -4,7 +4,7 @@
 // Uses a real spawn of a small bundle against ephemeral scripts under scripts/
 // because the runner joins __dirname with section.script.
 
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -414,7 +414,7 @@ test('a completed non-zero bundle acknowledges its turn without hiding the failu
   }
 });
 
-function runBundleWithVirtualClock(sections, opts = {}, clockOffsetsMs = [], env = {}, baseNow = Date.now()) {
+function runBundleWithVirtualClock(sections, opts = {}, clockOffsetsMs = [], env = {}, baseNow = Date.now(), regional = false) {
   const runPath = join(FIXTURES_DIR, `_bundle-runner-test-run-${randomUUID()}.mjs`);
   const fixtureSections = sections.map((section) => ({
     ...section,
@@ -427,7 +427,8 @@ function runBundleWithVirtualClock(sections, opts = {}, clockOffsetsMs = [], env
     + `const offsets = ${JSON.stringify(clockOffsetsMs)};\n`
     + `let idx = 0;\n`
     + `Date.now = () => baseNow + (offsets[Math.min(idx++, offsets.length - 1)] ?? 0);\n`
-    + `await runBundle('test', ${JSON.stringify(fixtureSections)}, ${JSON.stringify(opts)});\n`,
+    + (regional ? "import { regionalEnergyBackoff as failureBackoff } from '../_regional-energy-order.mjs';\n" : '')
+    + `await runBundle('test', ${JSON.stringify(fixtureSections)}, { ...${JSON.stringify(opts)}${regional ? ', failureBackoff' : ''} });\n`,
   );
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [runPath], {
@@ -1972,6 +1973,7 @@ async function runStalledVictim(prefix, failureRecord, deferralRecord, redisOpti
   }
 }
 
+describe('stalled section diagnosis', { concurrency: 6 }, () => {
 test('a stalled section that failed at the source since its last good fetch is reported as failing, not starved', async () => {
   // seed-bundle-macro, 2026-11-19: Food-MIT was admitted on three ticks and
   // got HTTP 500 from viwanda.go.tz each time, then lost the next budget race.
@@ -2214,6 +2216,55 @@ test('a deferred section within 2x its interval stays ordinary pressure (exit 0)
     assert.equal(code, 0, 'ordinary pressure with a healthy sibling stays exit 0');
     assert.match(stdout, /\[Bundle:test\] Finished .* ran:1 skipped:10 deferred:1 failed:0 graceful:0 stalled:0/);
     assert.doesNotMatch(stderr, /starvation/);
+  } finally {
+    cleanup();
+    await redis.close();
+  }
+});
+});
+
+test('regional backoff survives bundle restarts and retires on completed publication', async () => {
+  const script = '_bundle-fixture-regional-retry.mjs';
+  const cleanup = writeFixture(script, `process.exit(${GRACEFUL_FETCH_FAILURE_EXIT_CODE});`);
+  const redis = await startFakeUpstash();
+  const hour = 3_600_000;
+  const start = Date.UTC(2026, 11, 15);
+  const section = { label: 'NPA', script, intervalMs: 12 * hour, canonicalKey: 'npa',
+    completionMetaKey: 'seed-completion:npa', expectedSourceVersion: 'regional-energy-npa-v1' };
+  const key = sectionFailureKey('test', section.label);
+  const publish = fetchedAt => {
+    const period = new Date(fetchedAt).toISOString();
+    redis.strings.set(section.canonicalKey, JSON.stringify({
+      _seed: { fetchedAt, newestItemAt: fetchedAt, sourceVersion: section.expectedSourceVersion, state: 'OK', recordCount: 1 },
+      data: { sourceId: 'npa', fetchedAt: period, observations: [{ metric: 'price', area: 'GH', unit: 'L', period }] },
+    }));
+    redis.strings.set(section.completionMetaKey, JSON.stringify({ fetchedAt }));
+  };
+  const tick = async minutes => {
+    const result = await runBundleWithVirtualClock([section], { prefetchFreshness: true }, [], {
+      UPSTASH_REDIS_REST_URL: redis.url, UPSTASH_REDIS_REST_TOKEN: redis.token, RAILWAY_GIT_COMMIT_SHA: 'a'.repeat(40),
+    }, start + minutes * 60_000, true);
+    assert.equal(result.code, 0, result.stderr);
+    return result;
+  };
+  try {
+    publish(start - 12 * hour);
+    for (const min of [0, 15, 30, 45]) assert.match((await tick(min)).stderr, /status=GRACEFUL_FAIL/);
+    const before = redis.strings.get(key);
+    assert.match((await tick(60)).stderr, /status=BACKOFF failures=4/);
+    assert.equal(redis.strings.get(key), before);
+    assert.match((await tick(105)).stderr, /status=GRACEFUL_FAIL/);
+    const streak = JSON.parse(redis.strings.get(key));
+    assert.equal(streak.consecutiveFailures, 5);
+    redis.strings.delete(section.completionMetaKey);
+    assert.match((await tick(120)).stderr, /status=GRACEFUL_FAIL/);
+    // A child completed publication before timing out in post-write verification.
+    publish(start + 125 * 60_000);
+    redis.strings.set(key, JSON.stringify({ ...streak, at: start + 126 * 60_000, status: 'FAILED', reason: 'timeout' }));
+    assert.match((await tick(135)).stdout, /Skipped, last seeded/);
+    assert.match((await tick(720)).stderr, /status=GRACEFUL_FAIL/);
+    assert.equal(JSON.parse(redis.strings.get(key)).consecutiveFailures, 1);
+    assert.match((await tick(735)).stderr, /status=GRACEFUL_FAIL/);
   } finally {
     cleanup();
     await redis.close();

@@ -96,10 +96,11 @@ describe('FuelShortagePanel evidence age and labels', () => {
     expect(footer).toContain('updated 5d ago');
   });
 
-  it.each(['rpc', 'bootstrap', 'refresh'])('renders a valid empty registry from %s', async (source) => {
+  it.each(['rpc', 'bootstrap', 'refresh'])('renders a valid empty registry from %s with an empty-state message', async (source) => {
     if (source !== 'rpc') {
       vi.mocked(getCachedFuelShortageRegistry).mockReturnValue({
         registry: {
+          updatedAt: NOW.toISOString(),
           shortages: source === 'bootstrap' ? {} : Object.fromEntries(SHORTAGES.map(s => [s.id, s])),
         },
       } as never);
@@ -111,7 +112,19 @@ describe('FuelShortagePanel evidence age and labels', () => {
     await panel.fetchData();
 
     expect(el().querySelector('.fs-summary')?.textContent).toBe('0 confirmed · 0 watch');
-    expect(el().querySelectorAll('tr.fs-row')).toHaveLength(0);
+    expect(el().querySelector('table.fs-table')).toBeNull();
+    expect(el().querySelector('.fs-empty')?.textContent?.trim()).toBe('No confirmed shortages as of 2026-11-25');
+  });
+
+  it('omits the date from the empty-state message when no registry timestamp is available', async () => {
+    vi.mocked(getCachedFuelShortageRegistry).mockReturnValue({
+      registry: { shortages: {} },
+    } as never);
+    listFuelShortages.mockRejectedValue(new Error('offline'));
+    await panel.fetchData();
+
+    expect(el().querySelector('table.fs-table')).toBeNull();
+    expect(el().querySelector('.fs-empty')?.textContent?.trim()).toBe('No confirmed shortages');
   });
 
   it('renders product and cause names instead of enum keys', async () => {

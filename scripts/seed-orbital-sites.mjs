@@ -48,6 +48,7 @@ import {
 import { isMainModule } from './lib/main-module.mjs';
 import orbitalSiteAlerts from './lib/orbital-site-alerts.cjs';
 import { publishNotificationEventOutcome } from './regional-snapshot/alert-emitter.mjs';
+import { notificationQueueingEnabled } from './shared/notification-dedup.cjs';
 import { SITE_WATER_PERCENT } from './shared/orbital-site-water.mjs';
 import { WATCHED_SITES, WATCHED_SITES_VERSION } from './shared/orbital-watched-sites.generated.mjs';
 
@@ -236,7 +237,10 @@ export function publicationCommands(plan, { canonicalKey, payload, ttlSeconds })
 
 /** Watched-site alerts over the records a run just published; their state lives beside the site keys. */
 export function redisSiteAlerts({ credentials = getRedisCredentials, publish = publishNotificationEventOutcome, now = Date.now } = {}) {
-  return (records, { shadow }) => {
+  return async (records, { shadow }) => {
+    // Leave the alert state alone: marking skipped events as fired would hold
+    // back new windows and changes once notifications are turned on (#12779).
+    if (!notificationQueueingEnabled()) return { published: 0, failed: 0, stateWritten: false };
     const { url, token } = credentials();
     return orbitalSiteAlerts.publishOrbitalSiteAlerts(records, {
       shadow,
@@ -373,12 +377,7 @@ export function buildSeedOptions(publishAtomically) {
   };
 }
 
-/** Orbital Watch ships dark (#10710): watched-site seeding waits for the launch flag. */
-export const orbitalSitesEnabled = (env = process.env) => (env.ORBITAL_WATCH_ENABLED ?? '').trim().toLowerCase() === 'true';
-
-if (isMainModule(import.meta.url, process.argv[1]) && !orbitalSitesEnabled()) {
-  console.log('  SKIPPED: Orbital Watch ships dark (#10710); set ORBITAL_WATCH_ENABLED=true to seed watched sites');
-} else if (isMainModule(import.meta.url, process.argv[1])) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   const searchArchive = makeArchiveSearch();
   const { fetchSites, publishAtomically } = makeFetchSites({
     store: redisSiteStore(),

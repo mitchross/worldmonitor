@@ -11,7 +11,7 @@
  *   6. Formats and dispatches to each configured channel
  *   7. Updates digest:last-sent:v1:${userId}:${variant}
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import {
   markdownToTelegramHtml,
@@ -26,14 +26,14 @@ import { loadEnvFile } from './_env-file.mjs';
 loadEnvFile(import.meta.url);
 
 const require = createRequire(import.meta.url);
-const DIGEST_DIPLOMACY_DATA = require('../shared/diplomacy-keywords.json');
+const DIGEST_DIPLOMACY_DATA = require('./shared/diplomacy-keywords.json');
 // Watchlist story alerts (#4922 U3): stocks.json feeds the ticker
 // dictionary; loaded via the createRequire JSON pattern this file already
 // uses for diplomacy-keywords.json (avoids the two-sided `with {type:
 // 'json'}` bundler/node trap — see vercel-edge-gotchas).
 const WATCHLIST_STOCKS_DATA = require('../shared/stocks.json');
 const { createDeliveryReporter, deliveryErrorClass } = require('./lib/notification-delivery.cjs');
-const { decrypt } = require('./lib/crypto.cjs');
+const { decrypt, encrypt } = require('./lib/crypto.cjs');
 const {
   assertNotificationWebhookDeliveryUrlSafe,
   postJsonWithPinnedAddress,
@@ -43,15 +43,19 @@ const {
   resolveWebhookSigningSecret,
 } = require('./lib/notification-webhook-signing.cjs');
 const { buildTeamsDigestPayload, sendTeamsPayload } = require('./lib/notification-teams.cjs');
+const { buildNotionDigestDocument, deliverNotionDocument } = require('./lib/notification-notion.cjs');
+const { COMPARE_AND_DELETE_SCRIPT } = require('./shared/compare-and-delete-script.cjs');
 const { callLLM } = require('./lib/llm-chain.cjs');
 const { createAiRoutingPolicyResolver, withAiRoutingPolicy } = require('./lib/ai-routing-policy.cjs');
 const { flushPendingLlmEvents } = require('./lib/llm-telemetry.cjs');
 const { fetchUserPreferences, extractUserContext, formatUserProfile } = require('./lib/user-context.cjs');
 const { fetchFollowedCountries } = require('./lib/followed-countries-fetch.cjs');
+const { fetchFollowedBeats } = require('./lib/followed-beats-fetch.cjs');
 const { Resend } = require('resend');
 const { normalizeResendSender } = require('./lib/resend-from.cjs');
 const {
   appendUnsubscribeText,
+  engagementTagsFor,
   injectUnsubscribeFooterHtml,
   listUnsubscribeHeaders,
   unsubscribeUrlFor,
@@ -64,6 +68,7 @@ import {
   deriveNotificationStoryPhase,
 } from '../shared/story-phase.js';
 import { shouldDropOpinionTrack } from './lib/digest-opinion-track-filter.mjs';
+import { runDiscoveryDropsPass } from './lib/discovery-drops.mjs';
 import {
   briefCandidateDue,
   buildBriefOnlyRules,
@@ -84,19 +89,22 @@ import {
   carouselUrlsFrom,
   digestWindowStartMs,
   getDigestScoreMin,
-  isDigestDeliveryTier,
   pickWinningCandidateWithPool,
   readTimeAgeCutoffMs,
   runSynthesisWithFallback,
   selectCanonicalSendRule,
   shouldDropTrackByAge,
   subjectForBrief,
+  uncacheableDigestResult,
 } from './lib/digest-orchestration-helpers.mjs';
 import {
   DIGEST_CRITICAL_LIMIT,
   DIGEST_EMAIL_MAX_HTML_BYTES,
   DIGEST_HIGH_LIMIT,
   DIGEST_MEDIUM_LIMIT,
+  briefFollowedBeatsScope,
+  evaluateDigestDeliveryAccess,
+  formatTrialDayBannerText,
   renderDigestEmailHtml,
 } from './lib/digest-email-html.mjs';
 import { issueSlotInTz } from '../shared/brief-filter.js';
@@ -112,6 +120,7 @@ import {
   leadGroundsAgainstStory,
 } from './lib/brief-llm.mjs';
 import { parseDigestOnlyUser } from './lib/digest-only-user.mjs';
+import { fetchDigestRules } from './lib/digest-rules-fetch.mjs';
 import {
   resolveNonDueSynthesisReuse,
   DEFAULT_NONDUE_SYNTHESIS_REUSE_MIN,
@@ -148,6 +157,18 @@ import {
 } from './lib/digest-corroboration.mjs';
 import { buildTickerDictionary } from '../shared/ticker-extract.js';
 import { scanAndEnqueueWatchlistStoryEvents as scanWatchlistStoryEvents } from './lib/watchlist-story-scan.mjs';
+import {
+  BASE_STORY_TRACK_FIELDS,
+  createDigestAccumulatorCache,
+} from './lib/digest-accumulator-cache.mjs';
+import {
+  claimDigestDelivery,
+  mgetStringsRaw as mgetStringsRawWithPipeline,
+  parseCachedDigestAccessRecord,
+  parseLastSentAtRaw,
+  prefetchCooldownRowsFailOpen,
+  prefetchLastSentAndAccess as prefetchLastSentAndAccessBatch,
+} from './lib/digest-redis-batch.mjs';
 
 const EPHEMERAL_LIVE_LOG_TITLE_SAMPLE_LIMIT = 5;
 const EPHEMERAL_LIVE_LOG_TITLE_MAX_CHARS = 160;
@@ -295,6 +316,7 @@ const BRIEF_ONLY_COMPOSE_BUDGET_MS = (() => {
 // must still bias only the first 3 in addedAt order so the soft uplift
 // matches what's gated.
 const FREE_TIER_FOLLOW_LIMIT = 3;
+const FREE_TIER_BEAT_LIMIT = 1;
 
 // Phase 3c — analyst-backed whyMatters enrichment via an internal Vercel
 // edge endpoint. When the endpoint is reachable + returns a string, it
@@ -480,6 +502,10 @@ async function upstashPipeline(commands) {
   return res.json();
 }
 
+function mgetStringsRaw(keys, timeoutMs = 5_000) {
+  return mgetStringsRawWithPipeline(keys, redisPipeline, timeoutMs);
+}
+
 function compactDigestLastRunReason(reason) {
   return String(reason ?? 'unknown').replace(/\s+/g, ' ').trim().slice(0, 240);
 }
@@ -547,14 +573,21 @@ function toLocalHour(nowMs, timezone) {
  * @param {{ userId: string; variant?: string }} rule
  * @returns {Promise<number | null>}
  */
+const runLastSentCache = new Map();
+
 async function getLastSentAt(rule) {
   if (!rule?.userId || !rule.variant) return null;
   const key = `digest:last-sent:v1:${rule.userId}:${rule.variant}`;
+  if (runLastSentCache.has(key)) return runLastSentCache.get(key);
   try {
     const raw = await upstashRest('GET', key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return typeof parsed.sentAt === 'number' ? parsed.sentAt : null;
+    const sentAt = parseLastSentAtRaw(raw);
+    // Only cache confirmed timestamps from single-key GET: upstashRest returns
+    // null on both misses and HTTP 500s, so caching null here would suppress
+    // retry on the send pass (confirmed misses from MGET prefetch are still
+    // cached in prefetchLastSentAndAccess).
+    if (sentAt !== null) runLastSentCache.set(key, sentAt);
+    return sentAt;
   } catch {
     return null;
   }
@@ -662,6 +695,26 @@ function matchesSensitivity(ruleSensitivity, severity) {
 // (ais-relay publishNotificationEvent parity).
 
 const WATCHLIST_TICKER_DICTIONARY = buildTickerDictionary(WATCHLIST_STOCKS_DATA?.symbols ?? []);
+let runAccumulatorCache = null;
+
+function getRunAccumulatorCache() {
+  if (!runAccumulatorCache) {
+    runAccumulatorCache = createDigestAccumulatorCache({
+      upstashRest,
+      upstashPipeline,
+      readStoryTracksChunked,
+    });
+  }
+  return runAccumulatorCache;
+}
+
+function digestTrackFieldsForAccumulator(accKey) {
+  const parts = String(accKey ?? '').split(':');
+  // digest:accumulator:v1:<variant>:<lang>
+  const variant = parts[3] || 'full';
+  const lang = parts[4] || 'en';
+  return [...BASE_STORY_TRACK_FIELDS, storyCorroborationField(variant, lang)];
+}
 
 /**
  * One watchlist scan per cron tick. Best-effort and self-contained: any
@@ -675,6 +728,8 @@ async function scanAndEnqueueWatchlistStoryEvents(nowMs) {
     upstashRest,
     upstashPipeline,
     readStoryTracksChunked,
+    accumulatorCache: getRunAccumulatorCache(),
+    fieldsForAccumulator: digestTrackFieldsForAccumulator,
     tickerDictionary: WATCHLIST_TICKER_DICTIONARY,
     logger: console,
     scanWindowMs: DIGEST_LOOKBACK_MS,
@@ -755,28 +810,21 @@ async function buildDigest(rule, windowStartMs) {
   const lang = rule.lang ?? 'en';
   const accKey = `digest:accumulator:v1:${variant}:${lang}`;
 
-  const hashes = await upstashRest(
-    'ZRANGEBYSCORE', accKey, String(windowStartMs), String(Date.now()),
+  // Shared per-run accumulator/track cache: each (variant, lang) accumulator
+  // and story:track:v1:<hash> is loaded from Upstash once per 30-min cron tick
+  // across Watchlist + Pass 1 + send loop + Pass 2, regardless of per-user
+  // millisecond lastSentAt timestamps. Returns null on any chunk failure so
+  // the bail-on-failure contract (skipping the tick rather than shipping a
+  // partial digest) stays intact.
+  const windowData = await getRunAccumulatorCache().getAccumulatorWindow(
+    accKey,
+    windowStartMs,
+    [...BASE_STORY_TRACK_FIELDS, storyCorroborationField(variant, lang)],
   );
-  if (!Array.isArray(hashes) || hashes.length === 0) return null;
-
-  // null = at least one story-track chunk failed. Returning null here
-  // matches the legacy semantic (single-pipeline failure produced
-  // an empty story list → null buildDigest result → cron skipped
-  // sending the digest for this user/variant). The alternative —
-  // shipping a digest built from only the successfully-fetched
-  // chunks — would silently drop stories AND mark the slot as sent,
-  // suppressing retry on the next tick. See:
-  //   scripts/lib/story-track-batch-reader.mjs (bail-on-failure rationale).
-  const trackResults = await readStoryTracksChunked(hashes, upstashPipeline, {
-    fields: [
-      'title', 'severity', 'publishedAt', 'isOpinion', 'isFeelGood',
-      'isEphemeralLiveCoverage', 'link', 'description', 'mentionCount',
-      'firstSeen', 'lastSeen', 'currentScore', 'category', 'entityCorroborationCount',
-      storyCorroborationField(variant, lang),
-    ],
-  });
-  if (trackResults === null) return null;
+  if (windowData === null || windowData.incomplete) return uncacheableDigestResult(null);
+  let cacheablePool = true;
+  if (windowData.hashes.length === 0) return null;
+  const { hashes, trackResults } = windowData;
 
   // READ-time freshness cutoff is anchored to the rule's own digest
   // window. Daily user (24h window) → 48h cutoff; weekly user (7d
@@ -939,7 +987,9 @@ async function buildDigest(rule, windowStartMs) {
     );
   }
 
-  if (stories.length === 0) return null;
+  if (stories.length === 0) {
+    return cacheablePool ? null : uncacheableDigestResult(null);
+  }
 
   stories.sort((a, b) => b.currentScore - a.currentScore);
   const cfg = readOrchestratorConfig(process.env);
@@ -981,35 +1031,41 @@ async function buildDigest(rule, windowStartMs) {
   // below. Cost: one Upstash pipeline with ~30 SMEMBERS commands per
   // tick — bounded by the dedup output size (typically 20-30 reps).
   {
-    const preCmds = [];
-    const preIdx = [];
+    const hashesToHydrate = [];
     for (let i = 0; i < dedupedAll.length; i++) {
       dedupedAll[i].sources = [];
-      const hashes = Array.isArray(dedupedAll[i].mergedHashes)
+      const repHashes = Array.isArray(dedupedAll[i].mergedHashes)
         ? dedupedAll[i].mergedHashes
         : [dedupedAll[i].hash];
-      for (const h of hashes) {
-        if (typeof h === 'string' && h.length > 0) {
-          preCmds.push(['SMEMBERS', `story:sources:v1:${h}`]);
-          preIdx.push(i);
-        }
+      for (const h of repHashes) {
+        if (typeof h === 'string' && h.length > 0) hashesToHydrate.push(h);
       }
     }
-    if (preCmds.length > 0) {
+    if (hashesToHydrate.length > 0) {
       try {
-        const preResults = await upstashPipeline(preCmds);
-        for (let j = 0; j < preResults.length; j++) {
-          const arr = preResults[j]?.result ?? [];
-          const target = dedupedAll[preIdx[j]];
-          for (const src of arr) {
-            if (!target.sources.includes(src)) target.sources.push(src);
+        const sourcesByHash = await getRunAccumulatorCache().getSourcesForHashes(hashesToHydrate);
+        for (let i = 0; i < dedupedAll.length; i++) {
+          const repHashes = Array.isArray(dedupedAll[i].mergedHashes)
+            ? dedupedAll[i].mergedHashes
+            : [dedupedAll[i].hash];
+          for (const h of repHashes) {
+            if (typeof h !== 'string' || h.length === 0) continue;
+            const arr = sourcesByHash.get(h);
+            if (arr === undefined) {
+              cacheablePool = false;
+              continue;
+            }
+            for (const src of arr) {
+              if (!dedupedAll[i].sources.includes(src)) dedupedAll[i].sources.push(src);
+            }
           }
         }
       } catch (err) {
         // Best-effort: if the source pipeline fails, replay-log carries
-        // empty source arrays (the pre-fix shape). Cooldown evolution
-        // bypass goes blind for that tick — preferable to crashing the
-        // cron over a non-load-bearing diagnostic write.
+        // empty source arrays (the pre-fix shape). Mark the pool uncacheable
+        // so subsequent users/passes retry source hydration instead of
+        // inheriting source-empty stories from the shared memo.
+        cacheablePool = false;
         console.warn(
           `[digest] U6 pre-hydrate sources failed: ${err?.message ?? err} — replay records will carry empty sources for this tick`,
         );
@@ -1055,7 +1111,7 @@ async function buildDigest(rule, windowStartMs) {
           `(DIGEST_SCORE_MIN=${scoreFloor}) — skipping user`,
       );
     }
-    return null;
+    return cacheablePool ? null : uncacheableDigestResult(null);
   }
   const sliced = deduped.slice(0, DIGEST_MAX_ITEMS);
 
@@ -1106,7 +1162,7 @@ async function buildDigest(rule, windowStartMs) {
     sensitivity: rule.sensitivity ?? 'high',
   });
 
-  return top;
+  return cacheablePool ? top : uncacheableDigestResult(top);
 }
 
 // target: 'plain' | 'telegram' | 'slack' | 'discord'. Chat targets return
@@ -1375,6 +1431,157 @@ async function sendTeams(userId, webhookEnvelope, payload, channel) {
     : result.status ? `HTTP ${result.status}` : deliveryErrorClass(result.error, 'URL rejected'));
 }
 
+async function acquireNotionRefreshLock(userId) {
+  const token = randomUUID();
+  const key = `wm:notion:refresh-lock:${userId}`;
+  try {
+    // 45s lease covers worst-case reload (5s) + Notion token refresh (10s) + retried Convex save (10s+) with margin.
+    const res = await redisPipeline([['SET', key, token, 'NX', 'EX', '45']], 3000, true);
+    return Array.isArray(res) && res[0]?.result === 'OK' ? token : null;
+  } catch {
+    return null;
+  }
+}
+
+async function releaseNotionRefreshLock(userId, token) {
+  const key = `wm:notion:refresh-lock:${userId}`;
+  try {
+    await redisPipeline([['EVAL', COMPARE_AND_DELETE_SCRIPT, '1', key, token]], 3000, true);
+  } catch {}
+}
+
+async function reloadNotionChannel(userId) {
+  if (!CONVEX_SITE_URL || !RELAY_SECRET) return null;
+  const res = await fetch(`${CONVEX_SITE_URL}/relay/channels`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${RELAY_SECRET}`, 'User-Agent': 'worldmonitor-digest/1.0' },
+    body: JSON.stringify({ userId }),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!res.ok) throw new Error(`reloadNotionChannel HTTP ${res.status}`);
+  const channels = await res.json();
+  return Array.isArray(channels) ? (channels.find((c) => c.channelType === 'notion') ?? null) : null;
+}
+
+async function persistNotionState(userId, linkedAt, state) {
+  if (!CONVEX_SITE_URL || !RELAY_SECRET || typeof linkedAt !== 'number') return { ok: false };
+  const res = await fetch(`${CONVEX_SITE_URL}/relay/notion-state`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${RELAY_SECRET}`, 'User-Agent': 'worldmonitor-digest/1.0' },
+    body: JSON.stringify({ userId, expectedLinkedAt: linkedAt, ...state }),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!res.ok) return { ok: false };
+  const body = await res.json().catch(() => null);
+  return { ok: body?.ok === true, updated: Boolean(body?.updated) };
+}
+
+function notionPendingLatestKey(userId, channel) {
+  if (!userId || typeof channel?.linkedAt !== 'number' || !channel?.notionTargetId) return null;
+  const gen = typeof channel.notionTargetGeneration === 'number' ? channel.notionTargetGeneration : 0;
+  return `wm:notion:pending-latest:${userId}:${channel.linkedAt}:${channel.notionTargetId}:${gen}`;
+}
+
+async function loadPendingNotionLatestPage(userId, channel) {
+  const key = notionPendingLatestKey(userId, channel);
+  if (!key) return { ok: true, pending: null };
+  try {
+    const res = await redisPipeline([['GET', key]], 3000, true);
+    if (!Array.isArray(res) || res.length === 0 || res[0]?.error) {
+      return { ok: false, pending: null };
+    }
+    const raw = res[0]?.result;
+    if (raw === null || raw === undefined || raw === '') return { ok: true, pending: null };
+    if (typeof raw !== 'string') return { ok: false, pending: null };
+    return { ok: true, pending: JSON.parse(raw) };
+  } catch {
+    return { ok: false, pending: null };
+  }
+}
+
+async function savePendingNotionLatestPage(userId, channel, pending) {
+  const key = notionPendingLatestKey(userId, channel);
+  if (!key || !pending) return false;
+  try {
+    const res = await redisPipeline([['SET', key, JSON.stringify(pending), 'EX', '604800']], 3000, true);
+    const acked = Array.isArray(res) && res[0]?.result === 'OK' && !res[0]?.error;
+    if (!acked) {
+      console.warn(`[digest] failed to persist pending Notion latest page key=${key}`);
+    }
+    return acked;
+  } catch (err) {
+    console.warn(`[digest] failed to persist pending Notion latest page key=${key}:`, err?.message || err);
+    return false;
+  }
+}
+
+async function clearPendingNotionLatestPage(userId, channel) {
+  const key = notionPendingLatestKey(userId, channel);
+  if (!key) return;
+  try {
+    await redisPipeline([['DEL', key]], 3000, true);
+  } catch {}
+}
+
+function notionPendingTokensKey(userId, linkedAt) {
+  if (!userId || typeof linkedAt !== 'number') return null;
+  return `wm:notion:pending-tokens:${userId}:${linkedAt}`;
+}
+
+async function loadPendingNotionTokens(userId, linkedAt) {
+  const key = notionPendingTokensKey(userId, linkedAt);
+  if (!key) return null;
+  try {
+    const res = await redisPipeline([['GET', key]], 3000, true);
+    const raw = Array.isArray(res) ? res[0]?.result : null;
+    return typeof raw === 'string' && raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function savePendingNotionTokens(userId, linkedAt, pending) {
+  const key = notionPendingTokensKey(userId, linkedAt);
+  if (!key || !pending) return;
+  try {
+    await redisPipeline([['SET', key, JSON.stringify(pending), 'EX', '86400']], 3000, true);
+  } catch {}
+}
+
+async function clearPendingNotionTokens(userId, linkedAt) {
+  const key = notionPendingTokensKey(userId, linkedAt);
+  if (!key) return;
+  try {
+    await redisPipeline([['DEL', key]], 3000, true);
+  } catch {}
+}
+
+async function sendNotion(userId, document, channel) {
+  const mode = channel?.notionWriteMode === 'update_latest_brief' ? 'update_latest_brief' : 'create_page';
+  const result = await deliverNotionDocument({
+    userId,
+    channel,
+    mode,
+    document,
+    decrypt,
+    encrypt,
+    persistState: (state) => persistNotionState(userId, channel?.linkedAt, state),
+    reloadChannel: reloadNotionChannel,
+    acquireRefreshLock: acquireNotionRefreshLock,
+    releaseRefreshLock: releaseNotionRefreshLock,
+    loadPendingLatestPage: () => loadPendingNotionLatestPage(userId, channel),
+    savePendingLatestPage: (pending) => savePendingNotionLatestPage(userId, channel, pending),
+    clearPendingLatestPage: () => clearPendingNotionLatestPage(userId, channel),
+    loadPendingTokens: () => loadPendingNotionTokens(userId, channel?.linkedAt),
+    savePendingTokens: (pending) => savePendingNotionTokens(userId, channel?.linkedAt, pending),
+    clearPendingTokens: () => clearPendingNotionTokens(userId, channel?.linkedAt),
+    userAgent: 'worldmonitor-digest/1.0',
+    deliveryErrorClass,
+  });
+  if (result.skipped) return false;
+  return recordDelivery(userId, 'notion', channel, result.ok ? null : (result.errorClass || 'Delivery failed'));
+}
+
 async function sendEmail(email, subject, text, html, channel = null, occurrence = '', lang = 'en') {
   const unsubscribeUrl = unsubscribeUrlFor(channel, 'brief');
   const label = briefT(lang, 'digest.unsubscribe');
@@ -1383,6 +1590,7 @@ async function sendEmail(email, subject, text, html, channel = null, occurrence 
     text: appendUnsubscribeText(text, unsubscribeUrl, label),
     html: injectUnsubscribeFooterHtml(html, unsubscribeUrl, label),
     headers: listUnsubscribeHeaders(unsubscribeUrl),
+    tags: engagementTagsFor(channel, 'brief'),
   };
   // sendResendEmail bounds the call at 10s. A send Resend accepted but answered
   // late reads as a failure, so last-sent stays unwritten and the next tick
@@ -1441,40 +1649,93 @@ async function sendWebhook(userId, webhookEnvelope, stories, aiSummary, webhookS
  * usable number. Callers MUST treat null as "unknown" — never "free"
  * — so a transient relay outage doesn't accidentally clamp legitimate
  * paying users out of paywalled affordances. The digest cron's
- * `isUserPro` treats null as not-Pro and skips the rule until a later
- * run can resolve the tier (fail-closed, see isDigestDeliveryTier).
+ * `getDigestDeliveryAccess` treats null as no access and skips the send
+ * until a later run can resolve the tier (fail-closed), while brief
+ * composition still runs for an unknown tier, as it always has.
  * The followed-country composer clamp uses null → "skip clamp": it only
  * widens a ranking bias, so a transient outage must not demote a
  * paying user's brief.
  */
-async function getUserTier(userId) {
-  const cacheKey = `relay:entitlement:${userId}`;
+const runDigestAccessCache = new Map();
+
+/**
+ * Best-effort Redis cache write kept outside fail-closed try blocks so a
+ * transient Redis SET error never turns a valid entitlement into a denial.
+ */
+async function cacheRelayValue(key, value, ttlSeconds) {
   try {
-    const cached = await upstashRest('GET', cacheKey);
-    if (cached !== null) {
-      const n = Number(cached);
-      if (Number.isFinite(n)) return n;
-    }
-  } catch { /* miss */ }
-  try {
-    const res = await fetch(`${CONVEX_SITE_URL}/relay/entitlement`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${RELAY_SECRET}`, 'User-Agent': 'worldmonitor-digest/1.0' },
-      body: JSON.stringify({ userId }),
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!res.ok) return null; // unknown — caller decides fail-open polarity
-    const { tier } = await res.json();
-    const safeTier = Number.isFinite(tier) ? tier : 0;
-    await upstashRest('SET', cacheKey, String(safeTier), 'EX', String(ENTITLEMENT_CACHE_TTL));
-    return safeTier;
-  } catch {
-    return null;
+    await upstashRest('SET', key, value, 'EX', String(ttlSeconds));
+  } catch (err) {
+    console.warn(`[digest] relay cache SET failed for ${key}:`, err?.message ?? String(err));
   }
 }
 
-async function isUserPro(userId) {
-  return isDigestDeliveryTier(await getUserTier(userId));
+async function getUserDigestAccessRecord(userId) {
+  if (runDigestAccessCache.has(userId)) {
+    return runDigestAccessCache.get(userId);
+  }
+  const tierKey = `relay:entitlement:${userId}`;
+  const trialKey = `relay:digest-trial:${userId}`;
+  try {
+    const [tierRes, trialRes] = await Promise.allSettled([
+      upstashRest('GET', tierKey),
+      upstashRest('GET', trialKey),
+    ]);
+    const cachedTier = tierRes.status === 'fulfilled' ? tierRes.value : null;
+    const cachedTrial = trialRes.status === 'fulfilled' ? trialRes.value : null;
+    const record = parseCachedDigestAccessRecord(cachedTier, cachedTrial);
+    if (record) {
+      runDigestAccessCache.set(userId, record);
+      return record;
+    }
+  } catch { /* cache miss — fall through to Convex */ }
+
+  let record = null;
+  try {
+    const res = await fetch(`${CONVEX_SITE_URL}/relay/entitlement`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${RELAY_SECRET}`,
+        'User-Agent': 'worldmonitor-digest/1.0',
+      },
+      body: JSON.stringify({ userId }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null; // unknown — caller decides fail-open/fail-closed polarity
+    const data = await res.json();
+    const safeTier = Number.isFinite(data?.tier) ? data.tier : 0;
+    const digestTrialStartedAt =
+      typeof data?.digestTrialStartedAt === 'number' && Number.isFinite(data.digestTrialStartedAt)
+        ? data.digestTrialStartedAt
+        : null;
+    const digestTrialEndsAt =
+      typeof data?.digestTrialEndsAt === 'number' && Number.isFinite(data.digestTrialEndsAt)
+        ? data.digestTrialEndsAt
+        : null;
+    record = { tier: safeTier, digestTrialStartedAt, digestTrialEndsAt };
+  } catch {
+    return null;
+  }
+
+  // Keep relay:entitlement:${userId} as a bare numeric tier string because
+  // scripts/notification-relay.cjs parses Number(cached). Trial timestamps
+  // live in relay:digest-trial:${userId} (or explicit "none" sentinel).
+  const trialCachePayload =
+    record.digestTrialStartedAt !== null && record.digestTrialEndsAt !== null
+      ? JSON.stringify({ startedAt: record.digestTrialStartedAt, endsAt: record.digestTrialEndsAt })
+      : 'none';
+  await Promise.all([
+    cacheRelayValue(tierKey, String(record.tier), ENTITLEMENT_CACHE_TTL),
+    cacheRelayValue(trialKey, trialCachePayload, ENTITLEMENT_CACHE_TTL),
+  ]);
+  runDigestAccessCache.set(userId, record);
+  return record;
+}
+
+async function getDigestDeliveryAccess(userId, nowMs = Date.now()) {
+  const record = await getUserDigestAccessRecord(userId);
+  return evaluateDigestDeliveryAccess(record, nowMs);
 }
 
 // ── Per-channel body composition ─────────────────────────────────────────────
@@ -1497,7 +1758,11 @@ function teamsDigestLabels(lang) {
   };
 }
 
-function buildChannelBodies(storyLists, aiSummary, magazineUrl, lang = 'en') {
+function buildChannelBodies(storyLists, aiSummary, magazineUrl, lang = 'en', trialDay = null) {
+  const trialPrefixPlain =
+    typeof trialDay === 'number' && trialDay >= 1 && trialDay <= 7
+      ? `Pro Digest — Trial day ${trialDay} of 7\n\n`
+      : '';
   // storyLists: formatDigest output per target. The chat lists are already
   // channel-escaped and carry per-story links, so they are not escaped again.
   const { plain: storyListPlain, telegram, slack, discord } = storyLists;
@@ -1531,14 +1796,14 @@ function buildChannelBodies(storyLists, aiSummary, magazineUrl, lang = 'en') {
     : '';
   if (!aiSummary) {
     return {
-      text: `${storyListPlain}${briefFooterPlain}`,
+      text: `${trialPrefixPlain}${storyListPlain}${briefFooterPlain}`,
       telegramText: `${telegram}${briefFooterTelegram}`,
       slackText: `${slack}${briefFooterSlack}`,
       discordText: `${discord}${briefFooterDiscord}`,
     };
   }
   return {
-    text: `${execCaps}\n\n${aiSummary}\n\n${DIVIDER}\n\n${storyListPlain}${briefFooterPlain}`,
+    text: `${trialPrefixPlain}${execCaps}\n\n${aiSummary}\n\n${DIVIDER}\n\n${storyListPlain}${briefFooterPlain}`,
     telegramText: `<b>${escapeDigestText(execCaps, 'telegram')}</b>\n\n${markdownToTelegramHtml(aiSummary)}\n\n${DIVIDER}\n\n${telegram}${briefFooterTelegram}`,
     slackText: `*${execCaps}*\n\n${markdownToSlackMrkdwn(aiSummary)}\n\n${DIVIDER}\n\n${slack}${briefFooterSlack}`,
     discordText: `**${execCaps}**\n\n${markdownToDiscord(aiSummary)}\n\n${DIVIDER}\n\n${discord}${briefFooterDiscord}`,
@@ -1551,6 +1816,15 @@ function buildChannelBodies(storyLists, aiSummary, magazineUrl, lang = 'en') {
 // runtime. Imported at the top alongside the other lib helpers.
 
 // ── Brief composition (runs once per cron tick, before digest loop) ─────────
+
+function prefetchLastSentAndAccess(groupedRules) {
+  return prefetchLastSentAndAccessBatch(groupedRules, {
+    mgetStrings: mgetStringsRaw,
+    lastSentCache: runLastSentCache,
+    accessCache: runDigestAccessCache,
+    timeoutMs: 5_000,
+  });
+}
 
 /**
  * Write brief:{userId}:{issueSlot} for every eligible user and
@@ -1570,7 +1844,7 @@ function buildChannelBodies(storyLists, aiSummary, magazineUrl, lang = 'en') {
  * @param {{ deadlineMs?: number }} [opts] stop starting new users at this wall-clock time
  * @returns {Promise<{ briefByUser: Map<string, object>; composeSuccess: number; composeFailed: number }>}
  */
-async function composeBriefsForRun(rules, nowMs, { deadlineMs } = {}) {
+async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: sharedDigestFor } = {}) {
   const briefByUser = new Map();
   // Missing secret without explicit operator-disable = misconfigured
   // rollout. Count it as a compose failure so the end-of-run exit
@@ -1610,7 +1884,7 @@ async function composeBriefsForRun(rules, nowMs, { deadlineMs } = {}) {
   // scripts/lib/digest-orchestration-helpers.mjs (createDigestMemo) so
   // tests/digest-memo-sensitivity.test.mjs can prove a stricter user never
   // inherits a looser populator's pool, rather than grepping this file.
-  const digestFor = createDigestMemo(buildDigest, { nowMs, lookbackMs: DIGEST_LOOKBACK_MS });
+  const digestFor = sharedDigestFor ?? createDigestMemo(buildDigest, { nowMs, lookbackMs: DIGEST_LOOKBACK_MS });
 
   // Pre-annotate every eligible rule with its lastSentAt + isDue
   // status. The compose flow uses this to prefer a "due-this-tick"
@@ -1619,12 +1893,25 @@ async function composeBriefsForRun(rules, nowMs, { deadlineMs } = {}) {
   // dashboard refresh contract for weekly users on non-due ticks).
   // Codex Round-3 High #1 + Round-4 High #1 + Round-4 Medium #2.
   //
-  // One Upstash GET per rule per tick; with caching across rules of
-  // the same user this is cheap. The send loop in main() reads from
-  // this same map (via getLastSentAt) so compose + send agree on
-  // lastSentAt for every rule.
+  // Prefetch all rule last-sent and user entitlement/trial keys in one
+  // chunked MGET before annotating; both compose and send read from the
+  // same runLastSentCache / runDigestAccessCache so they stay in sync.
+  const groupedRules = [...groupEligibleRulesByUser(rules)];
+  await prefetchLastSentAndAccess(groupedRules);
+
   const annotatedByUser = new Map();
-  for (const [userId, candidates] of groupEligibleRulesByUser(rules)) {
+  for (const [userId, candidates] of groupedRules) {
+    const allBriefOnly = candidates.every((r) => r.briefOnly);
+    if (!allBriefOnly) {
+      // Skip only a KNOWN ineligible account (free, or an ended trial) so an
+      // expired trial's leftover daily rule stops spending LLM compose. An
+      // unknown tier (entitlement outage) still composes, as before the
+      // trial: a transient outage must not cost a paying user their brief.
+      // Wall clock, not the run's nowMs: earlier users' work can carry the
+      // run past a trial's end. nowMs still fixes digest content and slot.
+      const access = await getDigestDeliveryAccess(userId, Date.now());
+      if (!access.eligible && !access.unknown) continue;
+    }
     const annotated = [];
     for (const rule of candidates) {
       // Brief-only rules are never sent, so they have no last-sent record.
@@ -1865,19 +2152,27 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
   // uplift, so missing data degrades to today's behavior, not to a
   // wrong brief.
   let followedCountriesUsed = [];
+  let followedBeatsUsed = [];
   try {
-    const followed = await fetchFollowedCountries(userId);
-    if (followed.length > 0) {
-      const tier = await getUserTier(userId);
+    const [followed, followedBeats] = await Promise.all([
+      fetchFollowedCountries(userId),
+      fetchFollowedBeats(userId),
+    ]);
+    if (followed.length > 0 || followedBeats.length > 0) {
+      const access = await getUserDigestAccessRecord(userId);
+      const tier = access ? access.tier : null;
       // tier === null (relay unreachable) → fail-open: skip the clamp,
       // honor the user's full followed list. Same polarity as
-      // isUserPro's fail-open (true = Pro). A transient outage must
+      // brief composition on an unknown tier. A transient outage must
       // not silently demote a paying user's bias.
       const isFree = tier !== null && tier < 1;
       followedCountriesUsed = isFree ? followed.slice(0, FREE_TIER_FOLLOW_LIMIT) : followed;
+      // An active 7-day digest trial lifts the Convex beat cap, so the brief
+      // keeps every followed beat for trial accounts (briefFollowedBeatsScope).
+      followedBeatsUsed = briefFollowedBeatsScope(access, followedBeats, Date.now(), FREE_TIER_BEAT_LIMIT);
     }
   } catch (err) {
-    console.warn(`[digest] brief: followed-countries fetch threw for ${userId}:`, err?.message);
+    console.warn(`[digest] brief: followed-countries/beats fetch threw for ${userId}:`, err?.message);
   }
 
   // Compose envelope with synthesis pre-baked. The composer applies
@@ -1915,10 +2210,11 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
           }
         : undefined,
       followedCountries: followedCountriesUsed,
+      followedBeats: followedBeatsUsed,
     },
   );
 
-  // Operator-visible signal that the followed-country bias did
+  // Operator-visible signal that the followed-country / followed-beat bias did
   // (or did not) participate in this user's compose. Distinct log
   // line so the brief-filter-drops grep stays clean. Captures the
   // clamped list (post free-tier truncation) so an operator
@@ -1929,6 +2225,13 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
       `[digest] brief followed-bias user=${userId} ` +
         `count=${followedCountriesUsed.length} ` +
         `countries=${followedCountriesUsed.join(',')}`,
+    );
+  }
+  if (followedBeatsUsed.length > 0) {
+    console.log(
+      `[digest] brief followed-beats-bias user=${userId} ` +
+        `count=${followedBeatsUsed.length} ` +
+        `beats=${followedBeatsUsed.join(',')}`,
     );
   }
 
@@ -2222,8 +2525,9 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
  */
 async function fetchBriefComposeTimes(userIds) {
   if (userIds.length === 0) return new Map();
-  // raw = true: the pointer is a bare seeder-owned key (#7674).
-  const cells = await redisPipeline(userIds.map((id) => ['GET', `brief:latest:${id}`]), 5_000, true);
+  // Chunked MGET (100 keys/command, raw = true bare seeder-owned keys).
+  const values = await mgetStringsRaw(userIds.map((id) => `brief:latest:${id}`), 5_000);
+  const cells = values ? userIds.map((id) => ({ result: values.get(`brief:latest:${id}`) ?? null })) : null;
   const times = briefComposeTimesFromPointerCells(userIds, cells);
   if (!times) {
     console.warn('[digest] brief: brief-only staleness read failed; composing in Convex order this tick');
@@ -2264,46 +2568,28 @@ async function main() {
   // whether any story also ships in a digest. Never throws.
   await scanAndEnqueueWatchlistStoryEvents(nowMs);
 
-  let rules;
-  try {
-    const res = await fetch(`${CONVEX_SITE_URL}/relay/digest-rules`, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${RELAY_SECRET}`,
-        'User-Agent': 'worldmonitor-digest/1.0',
-      },
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!res.ok) {
-      console.error('[digest] Failed to fetch rules:', res.status);
-      await writeDigestLastRunMeta({
-        startedAtMs: nowMs,
-        status: 'error',
-        errorReason: `fetch_rules_http_${res.status}`,
-      });
-      // Not a `return`: a run that never obtained its rules delivered nothing,
-      // and resolving main() here let the process exit 0 — Railway recorded
-      // the 2026-09-16 relay-auth outage (#8208) as a green cron until the
-      // /api/health staleness window elapsed (#8215). Exit non-zero, the same
-      // way the brief-compose gate at the end of main() does, so a 401/5xx
-      // from the relay shows red immediately. The seed-meta write above stays
-      // first so health still sees the reason.
-      await flushPendingLlmEvents();
-      process.exit(1);
-    }
-    rules = await res.json();
-  } catch (err) {
-    console.error('[digest] Fetch rules failed:', err.message);
+  // Retries network errors, timeouts, 5xx and 429 a few times before giving
+  // up (scripts/lib/digest-rules-fetch.mjs). A run that never obtains its
+  // rules delivered nothing, so it still exits non-zero: resolving main()
+  // here let the 2026-09-16 relay-auth outage (#8208) show as a green cron
+  // until the /api/health staleness window elapsed (#8215). The seed-meta
+  // write stays first so health still sees the reason.
+  const rulesFetch = await fetchDigestRules({
+    url: `${CONVEX_SITE_URL}/relay/digest-rules`,
+    secret: RELAY_SECRET,
+    fetchImpl: (...args) => fetch(...args),
+  });
+  if (!rulesFetch.ok) {
+    console.error('[digest] Fetch rules failed:', rulesFetch.errorReason);
     await writeDigestLastRunMeta({
       startedAtMs: nowMs,
       status: 'error',
-      errorReason: `fetch_rules_failed:${err.message}`,
+      errorReason: rulesFetch.errorReason,
     });
-    // Same contract as the non-ok branch: a network failure or timeout
-    // reaching the relay is a failed run, not a quiet one (#8215).
     await flushPendingLlmEvents();
     process.exit(1);
   }
+  let rules = rulesFetch.rules;
 
   if (!Array.isArray(rules)) {
     console.error('[digest] Malformed rules response: expected an array');
@@ -2386,7 +2672,14 @@ async function main() {
   // enter the send loop below (it iterates `rules`), so nothing is delivered;
   // they are composed after deliveries (see the default-brief pass below).
   const briefOnlyRules = buildBriefOnlyRules(briefOnlyUserIds, rules);
-  let { briefByUser, composeSuccess, composeFailed } = await composeBriefsForRun(rules, nowMs);
+  const runDigestMemo = typeof createDigestMemo === 'function'
+    ? createDigestMemo(buildDigest, { nowMs, lookbackMs: DIGEST_LOOKBACK_MS })
+    : null;
+  let { briefByUser, composeSuccess, composeFailed } = await composeBriefsForRun(
+    rules,
+    nowMs,
+    runDigestMemo ? { digestFor: runDigestMemo } : undefined,
+  );
 
   // Sprint 1 / U2 — option (a) canonical-send mapping. Build a per-user
   // rule index ONCE so each iteration of the send loop can resolve the
@@ -2478,7 +2771,7 @@ async function main() {
           composeMissUsers.add(rule.userId);
         }
         // Fall through — no canonical filter; this rule iterates
-        // through isDue / isUserPro / buildDigest / send normally.
+        // through isDue / getDigestDeliveryAccess / buildDigest / send normally.
       }
 
       const lastSentKey = `digest:last-sent:v1:${rule.userId}:${rule.variant}`;
@@ -2489,14 +2782,16 @@ async function main() {
 
       if (!isDue(rule, lastSentAt)) continue;
 
-      const pro = await isUserPro(rule.userId);
-      if (!pro) {
-        console.log(`[digest] Skipping ${rule.userId} — not PRO`);
+      const deliveryAccess = await getDigestDeliveryAccess(rule.userId, Date.now());
+      if (!deliveryAccess.eligible) {
+        console.log(`[digest] Skipping ${rule.userId} — not PRO or active trial`);
         continue;
       }
 
       const windowStart = digestWindowStartMs(lastSentAt, nowMs, DIGEST_LOOKBACK_MS);
-      const stories = await buildDigest(rule, windowStart);
+      const stories = runDigestMemo
+        ? await runDigestMemo.get(rule, windowStart)
+        : await buildDigest(rule, windowStart);
       if (!stories) {
         console.log(`[digest] No stories in window for ${rule.userId} (${rule.variant})`);
         continue;
@@ -2608,6 +2903,7 @@ async function main() {
         channelLead,
         magazineUrl,
         channelLang,
+        deliveryAccess.trialDay,
       );
       // Email gets the FULL structured synthesis (lead + threads +
       // signals) so the editorial block matches the old Brain B
@@ -2633,6 +2929,7 @@ async function main() {
         magazineUrl,
         maxBytes: DIGEST_EMAIL_MAX_HTML_BYTES - unsubscribeBytes,
         lang: channelLang,
+        trialDay: deliveryAccess.trialDay,
       });
       if (htmlTruncated) {
         console.warn(
@@ -2691,6 +2988,26 @@ async function main() {
         // (NOT briefEnvelopeStories) so the compose-miss fallback path
         // also gets U5 coverage. See the cooldownIterableStories
         // construction above for the unified-shape rationale.
+        // Batch all (channel, cluster) delivered-log lookups for this user
+        // into one chunked MGET instead of up to 60 sequential HTTP GETs.
+        const cooldownKeys = [];
+        for (const ch of deliverableChannels) {
+          for (const briefStory of cooldownIterableStories) {
+            const clusterId = typeof briefStory?.clusterId === 'string' ? briefStory.clusterId : '';
+            if (clusterId) {
+              cooldownKeys.push(`digest:sent:v1:${rule.userId}:${ch.channelType}:${ruleIdComposite}:${clusterId}`);
+            }
+          }
+        }
+        let prefetchedCooldownRows = null;
+        if (typeof prefetchCooldownRowsFailOpen === 'function' && typeof mgetStringsRaw === 'function') {
+          prefetchedCooldownRows = await prefetchCooldownRowsFailOpen(
+            cooldownKeys,
+            mgetStringsRaw,
+            { userId: rule.userId, timeoutMs: 5_000, warn: (msg) => console.warn(msg) },
+          );
+        }
+
         for (const ch of deliverableChannels) {
           for (const briefStory of cooldownIterableStories) {
             const clusterId = typeof briefStory?.clusterId === 'string' ? briefStory.clusterId : '';
@@ -2711,7 +3028,9 @@ async function main() {
             // (the evaluator skips the bypass when either side is null).
             let lastDeliveredHeadline = null;
             try {
-              const raw = await upstashRest('GET', key);
+              const raw = prefetchedCooldownRows !== null
+                ? prefetchedCooldownRows.get(key)
+                : await upstashRest('GET', key);
               if (typeof raw === 'string' && raw.length > 0) {
                 const parsed = JSON.parse(raw);
                 if (parsed && typeof parsed === 'object') {
@@ -2794,6 +3113,20 @@ async function main() {
       // both writes happen on success.
       const deliveredLogResults = [];
 
+      // Re-check trial eligibility against wall-clock Date.now() immediately before
+      // channel dispatch so a 7-day trial that expired during buildDigest / channel
+      // fetch / cooldown reads is never delivered past expiresAt.
+      if (!deliveryAccess.isPro) {
+        const preDispatchAccess = await getDigestDeliveryAccess(rule.userId, Date.now());
+        if (!preDispatchAccess.eligible) {
+          console.log(`[digest] Skipping ${rule.userId} — trial expired before dispatch`);
+          continue;
+        }
+      }
+
+      // The cached timestamp selects the content window. Only Redis can
+      // confirm that no other worker has sent or claimed this delivery.
+      if (!await claimDigestDelivery(lastSentKey, lastSentAt, redisPipeline)) continue;
       await withDeliveryReports(async () => {
         for (const ch of deliverableChannels) {
           let ok = false;
@@ -2821,6 +3154,16 @@ async function main() {
               summary: channelLead,
               stories: formatterStories.map((story) => ({ ...story, title: stripSourceSuffix(story.title) })),
               briefUrl: magazineUrl,
+              ...(channelLang === 'en' ? {} : { labels: teamsDigestLabels(channelLang) }),
+            }), ch);
+          } else if (ch.channelType === 'notion' && ch.tokenEnvelope && ch.notionTargetId) {
+            const updateMode = ch.notionWriteMode === 'update_latest_brief';
+            ok = await sendNotion(rule.userId, buildNotionDigestDocument({
+              title: storyListPlain.split('\n')[0],
+              summary: channelLead,
+              stories: formatterStories.map((story) => ({ ...story, title: stripSourceSuffix(story.title) })),
+              briefUrl: magazineUrl,
+              updateMode,
               ...(channelLang === 'en' ? {} : { labels: teamsDigestLabels(channelLang) }),
             }), ch);
           } else if (ch.channelType === 'email' && ch.email) {
@@ -2977,6 +3320,9 @@ async function main() {
         await upstashRest(
           'SET', lastSentKey, JSON.stringify({ sentAt: nowMs }), 'EX', '691200', // 8 days
         );
+        if (typeof runLastSentCache !== 'undefined') {
+          runLastSentCache.set(lastSentKey, nowMs);
+        }
         sentCount++;
         // Story count reports the formatter-shape length (post-cap,
         // post-filter slice) — what the user actually received in their
@@ -3103,6 +3449,15 @@ async function main() {
 
   console.log(`[digest] Cron run complete: ${sentCount} digest(s) sent`);
 
+  // Heartbeat for the send phase (#11970). The default-brief pass below runs
+  // for up to BRIEF_ONLY_COMPOSE_BUDGET_MS, and a deploy that stopped the
+  // container during it left no heartbeat for a run that had already
+  // delivered every digest. The writes at the end of the run replace this one.
+  const sendPhaseRun = sendFailed > 0
+    ? { startedAtMs: nowMs, status: 'error', sentCount, errorReason: `send_failed:${sendFailed}:sent:${sentCount}` }
+    : { startedAtMs: nowMs, sentCount };
+  await writeDigestLastRunMeta(sendPhaseRun);
+
   // Default-brief pass: in-app briefs for paid users without a digest rule.
   // Runs after deliveries so it never delays a scheduled digest, and under a
   // time budget so a cold start (every user needs a fresh synthesis) cannot
@@ -3114,9 +3469,27 @@ async function main() {
     const composedAtByUser = await fetchBriefComposeTimes(briefOnlyRules.map((r) => r.userId));
     const briefOnly = await composeBriefsForRun(orderBriefOnlyRulesByStaleness(briefOnlyRules, composedAtByUser), nowMs, {
       deadlineMs: Date.now() + BRIEF_ONLY_COMPOSE_BUDGET_MS,
+      ...(runDigestMemo ? { digestFor: runDigestMemo } : {}),
     });
     composeSuccess += briefOnly.composeSuccess;
     composeFailed += briefOnly.composeFailed;
+  }
+
+  // Targeted Discovery Drop pass (PR3): stays inert while DISCOVERY_DROPS_ENABLED
+  // is unset/false until PR1 shadow validation satisfies SC1 and SC2.
+  try {
+    const dropResult = await runDiscoveryDropsPass({
+      resend,
+      from: RESEND_FROM,
+      convexSiteUrl: CONVEX_SITE_URL,
+      onlyUserId: onlyUserFilter.kind === 'active' ? onlyUserFilter.userId : null,
+      env: process.env,
+    });
+    if (dropResult.enabled) {
+      console.log(`[digest] discovery-drops: sent=${dropResult.sent} failed=${dropResult.failed} skipped=${JSON.stringify(dropResult.skipped)}`);
+    }
+  } catch (err) {
+    console.warn('[digest] discovery-drops pass failed:', err instanceof Error ? err.message : String(err));
   }
 
   // Brief-compose failure gate. Runs at the very end so a compose-
@@ -3145,12 +3518,7 @@ async function main() {
   // on the next tick. A tick where no send succeeded still exits non-zero,
   // so an Upstash or relay outage keeps Railway red.
   if (sendFailed > 0) {
-    await writeDigestLastRunMeta({
-      startedAtMs: nowMs,
-      status: 'error',
-      sentCount,
-      errorReason: `send_failed:${sendFailed}:sent:${sentCount}`,
-    });
+    await writeDigestLastRunMeta(sendPhaseRun);
     if (sentCount === 0) {
       console.warn(`[digest] send: exiting non-zero — all ${sendFailed} attempted rule(s) failed`);
       await flushPendingLlmEvents();
