@@ -72,6 +72,8 @@ RUN npm run build:pro
 
 # Build the Vite frontend (outputs to dist/)
 # Skip blog build — blog-site has its own deps not installed here
+# Fork: unlocks Pro-gated panels; a self-hosted instance has no billing backend.
+ARG VITE_SELF_HOSTED=false
 RUN npx tsc && npx vite build
 # Assert the /pro pages survived the public/ -> dist/ copy (#6898). build:pro
 # succeeding proves public/pro/ exists; it does NOT prove Vite copied it, and
