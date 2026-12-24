@@ -252,6 +252,8 @@ function writePremiumHint(premium: boolean): void {
 
 function hasLocalUnlockPremium(): boolean {
   return (
+    // Fork: same self-hosted unlock as isProUser() in widget-store.ts.
+    import.meta.env.VITE_SELF_HOSTED === 'true' ||
     getSecretState('WORLDMONITOR_API_KEY').present ||
     isProWidgetEnabled() ||
     isWidgetFeatureEnabled()

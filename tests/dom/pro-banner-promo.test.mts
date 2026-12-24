@@ -178,3 +178,22 @@ describe('dashboard Pro strip during the promotion', () => {
     expect(banner.textContent).toContain('components.proBanner.headline');
   });
 });
+
+// Fork: a self-hosted build has no billing backend, so it has nothing to sell.
+describe('self-hosted build', () => {
+  it('never mounts the Pro strip and releases its reserved space', async () => {
+    vi.stubEnv('VITE_SELF_HOSTED', 'true');
+    document.documentElement.classList.add('wm-pro-banner-reserved');
+    try {
+      vi.setSystemTime(PROMO.endsAtMs + 1);
+      const { showProBanner } = await import('@/components/ProBanner');
+      const container = mountContainer();
+      showProBanner(container);
+      expect(container.querySelector('.pro-banner')).toBeNull();
+      expect(document.documentElement.classList.contains('wm-pro-banner-reserved')).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+      document.documentElement.classList.remove('wm-pro-banner-reserved');
+    }
+  });
+});
