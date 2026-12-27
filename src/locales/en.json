@@ -756,6 +756,9 @@
       "recent": "Recent Searches",
       "empty": "Search data or run commands",
       "noResults": "No results",
+      "historyUnavailable": "Headline history is unavailable. Other results are still shown.",
+      "historyLimited": "Headline history is limited to the last {{hours}} hours.",
+      "noPartialMatches": "No matches in the available results",
       "trySearching": "Try searching",
       "searchAllIntel": "Search all intel",
       "countryBrief": "Country Brief",
@@ -4919,6 +4922,11 @@
     "retry": "Retry",
     "refresh": "Refresh",
     "all": "All"
+  },
+  "telegramReconnect": {
+    "label": "Telegram notifications",
+    "message": "Telegram digests are paused. Confirm your chat in notification settings.",
+    "action": "Reconnect Telegram"
   },
   "connectivity": {
     "offlineCached": "Offline — showing cached data from {{freshness}}.",

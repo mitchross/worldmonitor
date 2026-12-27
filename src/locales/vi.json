@@ -683,7 +683,10 @@
       "searchAllIntel": "Tìm trong tất cả dữ liệu",
       "countryBrief": "Tổng quan quốc gia",
       "oilEnergy": "Dầu mỏ và năng lượng",
-      "popularSearches": "Tìm kiếm phổ biến"
+      "popularSearches": "Tìm kiếm phổ biến",
+      "historyUnavailable": "Không có lịch sử tiêu đề tin. Các kết quả khác vẫn hiển thị.",
+      "historyLimited": "Lịch sử tiêu đề tin chỉ có trong {{hours}} giờ qua.",
+      "noPartialMatches": "Không có kết quả phù hợp trong số kết quả hiện có"
     },
     "signal": {
       "title": "PHÁT HIỆN TÌNH BÁO",
@@ -4882,6 +4885,11 @@
       "animatedCounters": "Bộ đếm động cho các chỉ số kinh tế chính",
       "tabbedComparison": "So sánh theo tab các sự kiện xung đột theo khu vực"
     }
+  },
+  "telegramReconnect": {
+    "label": "Thông báo Telegram",
+    "message": "Đã tạm dừng gửi bản tin tổng hợp qua Telegram. Hãy xác nhận cuộc trò chuyện trong phần cài đặt thông báo.",
+    "action": "Kết nối lại Telegram"
   },
   "connectivity": {
     "offlineCached": "Ngoại tuyến — hiển thị dữ liệu đã lưu từ {{freshness}}.",

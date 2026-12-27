@@ -267,7 +267,10 @@
       "searchAllIntel": "Zoek in alle intel",
       "countryBrief": "Landenoverzicht",
       "oilEnergy": "Olie en energie",
-      "popularSearches": "Populaire zoekopdrachten"
+      "popularSearches": "Populaire zoekopdrachten",
+      "historyUnavailable": "De geschiedenis van nieuwsberichten is niet beschikbaar. Andere resultaten blijven zichtbaar.",
+      "historyLimited": "Alleen koppen uit de afgelopen {{hours}} uur zijn beschikbaar.",
+      "noPartialMatches": "Geen overeenkomsten in de beschikbare resultaten"
     },
     "signal": {
       "source": "Source",
@@ -4915,6 +4918,11 @@
       "animatedCounters": "Geanimeerde tellers voor belangrijkste economische indicatoren",
       "tabbedComparison": "Tabblad-vergelijking van conflictgebeurtenissen per regio"
     }
+  },
+  "telegramReconnect": {
+    "label": "Telegram-meldingen",
+    "message": "De verzending van Telegram-overzichten is gepauzeerd. Bevestig je chat in de meldingsinstellingen.",
+    "action": "Telegram opnieuw verbinden"
   },
   "connectivity": {
     "offlineCached": "Offline — gegevens uit cache van {{freshness}} worden weergegeven.",

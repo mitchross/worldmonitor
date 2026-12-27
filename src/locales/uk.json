@@ -761,7 +761,10 @@
       "searchAllIntel": "Шукати в усіх даних",
       "countryBrief": "Огляд країни",
       "oilEnergy": "Нафта та енергетика",
-      "popularSearches": "Популярні запити"
+      "popularSearches": "Популярні запити",
+      "historyUnavailable": "Історія заголовків недоступна. Інші результати залишаються видимими.",
+      "historyLimited": "Історія заголовків доступна лише за останні {{hours}} год.",
+      "noPartialMatches": "У доступних результатах немає збігів"
     },
     "signal": {
       "title": "РОЗВІДУВАЛЬНА ЗНАХІДКА",
@@ -4912,6 +4915,11 @@
     "refresh": "Оновити",
     "all": "Усе",
     "dismiss": "Сховати"
+  },
+  "telegramReconnect": {
+    "label": "Сповіщення в Telegram",
+    "message": "Надсилання зведень у Telegram призупинено. Підтвердьте чат у налаштуваннях сповіщень.",
+    "action": "Підключити Telegram знову"
   },
   "connectivity": {
     "offlineCached": "Автономно — показано кешовані дані від {{freshness}}.",

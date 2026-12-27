@@ -689,7 +689,10 @@
       "searchAllIntel": "Cerca in tutta l’intel",
       "countryBrief": "Scheda paese",
       "oilEnergy": "Petrolio ed energia",
-      "popularSearches": "Ricerche popolari"
+      "popularSearches": "Ricerche popolari",
+      "historyUnavailable": "La cronologia dei titoli non è disponibile. Gli altri risultati restano visibili.",
+      "historyLimited": "La cronologia dei titoli è limitata alle ultime {{hours}} ore.",
+      "noPartialMatches": "Nessuna corrispondenza tra i risultati disponibili"
     },
     "signal": {
       "title": "RICERCA DI INTELLIGENZA",
@@ -4948,6 +4951,11 @@
       "animatedCounters": "Contatori animati per i principali indicatori economici",
       "tabbedComparison": "Confronto a schede degli eventi di conflitto per regione"
     }
+  },
+  "telegramReconnect": {
+    "label": "Notifiche di Telegram",
+    "message": "L’invio dei riepiloghi su Telegram è sospeso. Conferma la chat nelle impostazioni delle notifiche.",
+    "action": "Ricollega Telegram"
   },
   "connectivity": {
     "offlineCached": "Offline — visualizzazione dati in cache da {{freshness}}.",

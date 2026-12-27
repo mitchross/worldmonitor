@@ -689,7 +689,10 @@
       "searchAllIntel": "Caută în toate datele",
       "countryBrief": "Profil de țară",
       "oilEnergy": "Petrol și energie",
-      "popularSearches": "Căutări populare"
+      "popularSearches": "Căutări populare",
+      "historyUnavailable": "Istoricul titlurilor nu este disponibil. Celelalte rezultate rămân vizibile.",
+      "historyLimited": "Istoricul titlurilor este limitat la ultimele {{hours}} de ore.",
+      "noPartialMatches": "Nicio potrivire în rezultatele disponibile"
     },
     "signal": {
       "title": "DESCOPERIRE INFORMAȚII",
@@ -4948,6 +4951,11 @@
       "animatedCounters": "Contor animat pentru indicatorii economici cheie",
       "tabbedComparison": "Comparație cu file a evenimentelor de conflict după regiune"
     }
+  },
+  "telegramReconnect": {
+    "label": "Notificări Telegram",
+    "message": "Trimiterea rezumatelor pe Telegram este suspendată. Confirmă conversația în setările de notificare.",
+    "action": "Reconectează Telegram"
   },
   "connectivity": {
     "offlineCached": "Offline — afișare date cache din {{freshness}}.",

@@ -686,7 +686,10 @@
       "searchAllIntel": "Alle Daten durchsuchen",
       "countryBrief": "Länderübersicht",
       "oilEnergy": "Öl und Energie",
-      "popularSearches": "Beliebte Suchanfragen"
+      "popularSearches": "Beliebte Suchanfragen",
+      "historyUnavailable": "Der Schlagzeilenverlauf ist nicht verfügbar. Andere Ergebnisse bleiben sichtbar.",
+      "historyLimited": "Der Schlagzeilenverlauf ist auf die letzten {{hours}} Stunden begrenzt.",
+      "noPartialMatches": "Keine Treffer in den verfügbaren Ergebnissen"
     },
     "signal": {
       "title": "NACHRICHTENDIENSTLICHE ERKENNTNIS",
@@ -4915,6 +4918,11 @@
       "animatedCounters": "Animierte Zähler für Schlüsselindikatoren der Wirtschaft",
       "tabbedComparison": "Tabbasierte Vergleich von Konfliktereignissen nach Region"
     }
+  },
+  "telegramReconnect": {
+    "label": "Telegram-Benachrichtigungen",
+    "message": "Die Telegram-Zusammenfassungen sind pausiert. Bestätigen Sie Ihren Chat in den Benachrichtigungseinstellungen.",
+    "action": "Telegram erneut verbinden"
   },
   "connectivity": {
     "offlineCached": "Offline – gecacherte Daten von {{freshness}} werden angezeigt.",

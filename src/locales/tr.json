@@ -686,7 +686,10 @@
       "searchAllIntel": "Tüm verilerde ara",
       "countryBrief": "Ülke özeti",
       "oilEnergy": "Petrol ve enerji",
-      "popularSearches": "Popüler aramalar"
+      "popularSearches": "Popüler aramalar",
+      "historyUnavailable": "Haber başlığı geçmişi kullanılamıyor. Diğer sonuçlar gösterilmeye devam ediyor.",
+      "historyLimited": "Başlık geçmişi son {{hours}} saatle sınırlı.",
+      "noPartialMatches": "Mevcut sonuçlarda eşleşme yok"
     },
     "signal": {
       "title": "İSTİHBARAT BULGULARI",
@@ -4915,6 +4918,11 @@
       "animatedCounters": "Kilit ekonomik göstergeler için animasyonlu sayaçlar",
       "tabbedComparison": "Çatışma olaylarının bölgeye göre sekmeli karşılaştırması"
     }
+  },
+  "telegramReconnect": {
+    "label": "Telegram bildirimleri",
+    "message": "Telegram özetlerinin gönderimi duraklatıldı. Bildirim ayarlarından sohbetinizi onaylayın.",
+    "action": "Telegram’ı yeniden bağla"
   },
   "connectivity": {
     "offlineCached": "Çevrimdışı — {{freshness}} tarihli önbelleğe alınan veriler gösteriliyor.",
