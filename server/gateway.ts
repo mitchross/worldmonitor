@@ -310,7 +310,9 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/infrastructure/v1/list-service-statuses': 'slow',
   '/api/seismology/v1/list-earthquakes': 'fast',
   '/api/infrastructure/v1/list-internet-outages': 'slow',
-  '/api/infrastructure/v1/list-internet-connectivity': 'slow',
+  // Read through the shared public URL; the seed runs every 30 minutes. 'fast'
+  // keeps a CDN copy to 15 minutes, 'slow' would allow 75.
+  '/api/infrastructure/v1/list-internet-connectivity': 'fast',
   '/api/infrastructure/v1/list-internet-ddos-attacks': 'slow',
   '/api/infrastructure/v1/list-internet-traffic-anomalies': 'slow',
   '/api/forecast/v1/get-forecast-scorecard': 'fast',
@@ -375,13 +377,15 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/radiation/v1/list-radiation-observations': 'slow',
   '/api/thermal/v1/list-thermal-escalations': 'slow',
   '/api/research/v1/list-tech-events': 'daily',
-  '/api/military/v1/get-usni-fleet-report': 'daily',
+  // Read through the shared public URL. 'daily' would keep a replaced report on
+  // the CDN for up to 28 hours; 'slow' keeps it for 75 minutes.
+  '/api/military/v1/get-usni-fleet-report': 'slow',
   '/api/military/v1/list-defense-patents': 'daily',
   '/api/conflict/v1/list-ucdp-events': 'daily',
   '/api/conflict/v1/get-humanitarian-summary': 'daily',
   '/api/conflict/v1/list-iran-events': 'slow',
   '/api/displacement/v1/get-displacement-summary': 'daily',
-  '/api/displacement/v1/get-internal-displacement': 'daily',
+  '/api/displacement/v1/get-internal-displacement': 'slow',
   '/api/displacement/v1/get-cross-border-movements': 'daily',
   '/api/displacement/v1/get-population-exposure': 'daily',
   '/api/economic/v1/get-bis-policy-rates': 'daily',
@@ -482,7 +486,10 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/news/v1/search-headlines': 'no-store',
   '/api/news/v1/search-headline-archive': 'no-store',
   '/api/intelligence/v1/get-country-facts': 'daily',
-  '/api/intelligence/v1/list-security-advisories': 'slow',
+  // The dashboard reads this through its shared public URL and the seed is hourly,
+  // so 'fast' keeps a CDN copy to 15 minutes (30 while the origin fails); 'slow'
+  // would allow 75 (180).
+  '/api/intelligence/v1/list-security-advisories': 'fast',
   '/api/intelligence/v1/list-satellites': 'static',
   '/api/intelligence/v1/list-gps-interference': 'slow',
   '/api/intelligence/v1/list-cross-source-signals': 'medium',
@@ -1217,13 +1224,22 @@ export function hasCredentialBearingHeader(request: Request): boolean {
   return CREDENTIAL_BEARING_HEADERS.some((header) => Boolean(request.headers.get(header)));
 }
 
-// Only bounded reads. Military viewports write to Redis and PizzINT must
-// evaluate its source freshness deadline after admission.
+// Only bounded reads. Military viewports write to Redis, so they wait. The
+// handler may apply a time cutoff before admission, so a route with one belongs
+// here only if callers may already reuse its answer for longer than the limit
+// check takes (natural events, max-age=300). PizzINT's full status is no-store,
+// so it checks its source deadline after admission. Calls that arrive before a
+// denial is known have already started their read, so a large read belongs here
+// only if instances reuse it (ACLED, UCDP). Displacement (120 KB) and commodity
+// quotes (58 KB) read Redis on every call and stay out.
 const GLOBAL_RATE_LIMIT_OVERLAP_PATHS = new Set([
   '/api/news/v1/list-source-items',
   '/api/conflict/v1/list-acled-events',
   '/api/conflict/v1/list-ucdp-events',
   '/api/unrest/v1/list-unrest-events',
+  '/api/military/v1/get-usni-fleet-report',
+  '/api/military/v1/get-theater-posture',
+  '/api/natural/v1/list-natural-events',
 ]);
 
 // Bounded per-isolate memo of accounts currently denied by the per-account burst
@@ -2638,6 +2654,19 @@ export function createDomainGateway(
       // carry no entitlement and use hardcoded limits.
       let governedByApiKeyLayer = false;
 
+      // WORLDMONITOR-12A: scope the bucket to the credential, not just the
+      // user. An API key and a browser session resolve to the same Clerk id,
+      // so without this a customer's own scraper drains the 600/min budget
+      // and their dashboard 429s. In production on 2026-09-11 that was 598
+      // scraper successes against 2 for the same person's browser.
+      const rateLimitOptions: RateLimitOptions = rateLimitPrincipalUserId
+        ? {
+            principalUserId: rateLimitPrincipalUserId,
+            principalScope: isUserApiKey ? 'api_key' : 'session',
+          }
+        : {};
+      let startedGlobalRateLimit: Promise<Response | null> | null = null;
+
       // ── Per-account desktop-key meter (plan 2026-10-25-001, KTD6) ────────
       // One counter per OWNER per UTC day plus a per-minute burst bucket, so
       // two keys share one allowance and revoke-and-recreate cannot reset it.
@@ -2845,30 +2874,31 @@ export function createDomainGateway(
             return { governed: enforce && burst.ok === true, response: null };
           };
 
-          const fallbackRateLimitOptions: RateLimitOptions = rateLimitPrincipalUserId
-            ? {
-                principalUserId: rateLimitPrincipalUserId,
-                principalScope: isUserApiKey ? 'api_key' : 'session',
-              }
-            : {};
-
           const canOverlapApiKeyLimit = enforce
             && !isServerSubRequest
             && !hasEndpointRatePolicy(pathname)
             && GLOBAL_RATE_LIMIT_OVERLAP_PATHS.has(pathname)
             && request.method === 'GET'
             && !isApiKeyRateLimitDenialKnown(identity)
-            && !isGlobalRateLimitDenialKnown(request, fallbackRateLimitOptions)
+            && !isGlobalRateLimitDenialKnown(request, rateLimitOptions)
             && !isPublicNoAuthRpc
             && !pendingPostToGetCompatError
             && !requiresDirectLlmQuota
             && !hasIdempotencyKey
             && !isCountryHistoryRpc;
 
+          // In shadow mode the account check never denies and never replaces the
+          // global fallback below, so both always run, on separate counters.
+          // Starting them together saves one Redis round trip.
+          if (!enforce && !isServerSubRequest && !hasEndpointRatePolicy(pathname)) {
+            startedGlobalRateLimit = checkRateLimit(request, corsHeaders, rateLimitOptions);
+            void startedGlobalRateLimit.catch(() => {});
+          }
+
           if (canOverlapApiKeyLimit) {
             pendingApiKeyRateLimit = runApiKeyLimit();
             void pendingApiKeyRateLimit.catch(() => {});
-            apiKeyFallbackRateLimitOptions = fallbackRateLimitOptions;
+            apiKeyFallbackRateLimitOptions = rateLimitOptions;
             governedByApiKeyLayer = true;
           } else {
             const apiKeyLimitOutcome = await runApiKeyLimit();
@@ -2879,20 +2909,10 @@ export function createDomainGateway(
       }
 
       if (!isServerSubRequest && !governedByApiKeyLayer && !hasEndpointRatePolicy(pathname)) {
-        // WORLDMONITOR-12A: scope the bucket to the credential, not just the
-        // user. An API key and a browser session resolve to the same Clerk id,
-        // so without this a customer's own scraper drains the 600/min budget
-        // and their dashboard 429s. In production on 2026-09-11 that was 598
-        // scraper successes against 2 for the same person's browser.
-        const rateLimitOptions: RateLimitOptions = rateLimitPrincipalUserId
-          ? {
-              principalUserId: rateLimitPrincipalUserId,
-              principalScope: isUserApiKey ? 'api_key' : 'session',
-            }
-          : {};
-        // Read before checkRateLimit, which may record a new denial.
+        // Read before a new checkRateLimit, which may record a denial, and after
+        // the account check, during which an early one may have.
         const denialKnown = isGlobalRateLimitDenialKnown(request, rateLimitOptions);
-        const rateLimitCheck = checkRateLimit(request, corsHeaders, rateLimitOptions);
+        const rateLimitCheck = startedGlobalRateLimit ?? checkRateLimit(request, corsHeaders, rateLimitOptions);
         // All remaining pre-handler gates must be inactive before speculating.
         // A caller already denied in this window waits, so its handler never
         // runs: repeat 429s cost no handler Redis reads. Unauthenticated

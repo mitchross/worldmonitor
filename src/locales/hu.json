@@ -755,7 +755,10 @@
       "searchAllIntel": "Keresés az összes adatban",
       "countryBrief": "Országösszefoglaló",
       "oilEnergy": "Olaj és energia",
-      "popularSearches": "Népszerű keresések"
+      "popularSearches": "Népszerű keresések",
+      "historyUnavailable": "A címsorok előzményei nem érhetők el. A többi találat továbbra is látható.",
+      "historyLimited": "Csak az elmúlt {{hours}} óra címsorai érhetők el.",
+      "noPartialMatches": "Nincs egyezés az elérhető eredmények között"
     },
     "signal": {
       "title": "INTELLIGENCIA TALÁLAT",
@@ -4846,6 +4849,11 @@
     "refresh": "Frissítés",
     "all": "Összes",
     "dismiss": "Bezárás"
+  },
+  "telegramReconnect": {
+    "label": "Telegram-értesítések",
+    "message": "A Telegram-összefoglalók küldése szünetel. Erősítse meg a csevegést az értesítési beállításokban.",
+    "action": "Telegram újracsatlakoztatása"
   },
   "connectivity": {
     "offlineCached": "Offline — {{freshness}} időpontjából származó gyorsítótárazott adatok megjelenítése.",

@@ -15,17 +15,30 @@ type FakeClerk = {
   addListener: ReturnType<typeof vi.fn>;
   openSignIn: ReturnType<typeof vi.fn>;
   openSignUp: ReturnType<typeof vi.fn>;
+  closeSignIn: ReturnType<typeof vi.fn>;
+  closeSignUp: ReturnType<typeof vi.fn>;
 };
 
 const win = window as unknown as { Clerk?: FakeClerk; __internal_ClerkUICtor?: unknown };
+
+function mountForm() {
+  const modal = document.createElement('div');
+  modal.className = 'cl-modal';
+  const input = document.createElement('input');
+  Object.defineProperty(input, 'getClientRects', { value: () => [{}] });
+  modal.append(input);
+  document.body.append(modal);
+}
 
 function installFakeClerk(user: FakeClerk['user']): FakeClerk {
   const fake: FakeClerk = {
     user,
     load: vi.fn(async () => {}),
     addListener: vi.fn(() => () => {}),
-    openSignIn: vi.fn(),
-    openSignUp: vi.fn(),
+    openSignIn: vi.fn(mountForm),
+    openSignUp: vi.fn(mountForm),
+    closeSignIn: vi.fn(() => document.querySelector('.cl-modal')?.remove()),
+    closeSignUp: vi.fn(() => document.querySelector('.cl-modal')?.remove()),
   };
   win.Clerk = fake;
   win.__internal_ClerkUICtor = function ClerkUI() {};
@@ -42,6 +55,7 @@ afterAll(() => {
 });
 
 afterEach(() => {
+  document.querySelectorAll('.cl-modal, .toast-notification').forEach(el => el.remove());
   delete win.Clerk;
   delete win.__internal_ClerkUICtor;
   vi.resetModules();
@@ -146,6 +160,419 @@ describe('Sign In clicked before Clerk loads', () => {
       expect(fake.openSignUp.mock.calls[0]![0]).not.toHaveProperty('unsafeMetadata');
     } finally {
       localStorage.removeItem('wm-analytics-opt-out');
+    }
+  });
+
+  it.each(['missing', 'hidden', 'legal links only'])('reports a %s form once without opening a second modal', async (state) => {
+    const fake = installFakeClerk(null);
+    fake.openSignIn.mockImplementation(() => {
+      if (state === 'hidden') document.body.insertAdjacentHTML('beforeend', '<div class="cl-modal" hidden><input></div>');
+      if (state === 'legal links only') {
+        const link = document.createElement('a');
+        link.href = '/terms';
+        Object.defineProperty(link, 'getClientRects', { value: () => [{}] });
+        const modal = document.createElement('div');
+        modal.className = 'cl-modal';
+        modal.append(link);
+        document.body.append(modal);
+      }
+    });
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    vi.useFakeTimers();
+    const failure = vi.fn();
+    window.addEventListener('wm:auth-unavailable', failure);
+    try {
+      await clerk.openSignIn('trial');
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(document.querySelector('.toast-notification')?.textContent).toContain('still loading');
+      expect(failure).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(fake.closeSignIn).not.toHaveBeenCalled();
+      expect(failure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        detail: { reason: 'auth_open_failed', action: 'open-sign-in' },
+      }));
+      expect(fake.openSignIn).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('.toast-notification')?.textContent).toContain('Sign in could not open');
+      expect(document.body.textContent).toContain('clerk.worldmonitor.app');
+      expect(document.body.textContent).toContain('support@worldmonitor.app');
+      fake.openSignIn.mockImplementation(mountForm);
+      const retry = document.querySelector<HTMLButtonElement>('.toast-notification-action')!;
+      retry.click();
+      retry.click();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(fake.closeSignIn).toHaveBeenCalledOnce();
+      expect(fake.openSignIn).toHaveBeenCalledTimes(2);
+      expect(fake.openSignIn.mock.calls[1]![0].unsafeMetadata.wmSignupIntent).toBe('trial');
+      expect(document.querySelectorAll('.cl-modal input')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+      window.removeEventListener('wm:auth-unavailable', failure);
+    }
+  });
+
+  it.each([5000, 15000])('stops checking a stalled modal dismissed at %i ms', async elapsed => {
+    const fake = installFakeClerk(null);
+    fake.openSignIn.mockImplementationOnce(() => {
+      document.body.insertAdjacentHTML('beforeend', '<div class="cl-modal"></div>');
+    });
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    vi.useFakeTimers();
+    const failure = vi.fn();
+    const statuses: string[] = [];
+    const record = (event: Event) => statuses.push((event as CustomEvent).detail.status);
+    window.addEventListener('wm:auth-unavailable', failure);
+    window.addEventListener('wm:auth-form-status', record);
+    try {
+      await clerk.openSignIn();
+      await vi.advanceTimersByTimeAsync(elapsed);
+      document.querySelector('.cl-modal')!.remove();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(document.querySelector('.toast-notification')).toBeNull();
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(statuses).toEqual(elapsed < 10_000 ? [] : ['delayed']);
+      expect(failure).not.toHaveBeenCalled();
+      expect(document.querySelector('.toast-notification')).toBeNull();
+    } finally {
+      window.removeEventListener('wm:auth-unavailable', failure);
+      window.removeEventListener('wm:auth-form-status', record);
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['retry', 'session', 'form', 'superseded', 'hidden'])('guards a sign-up retry and preserves its intent (%s)', async state => {
+    const fake = installFakeClerk(null);
+    fake.openSignUp.mockImplementationOnce(() => {
+      document.body.insertAdjacentHTML('beforeend', '<div class="cl-modal"></div>');
+    });
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    try {
+      await clerk.openSignUp('follow');
+      await vi.advanceTimersByTimeAsync(40_000);
+      const retry = document.querySelector<HTMLButtonElement>('.toast-notification-action')!;
+      if (state === 'session') fake.user = { id: 'fixture' };
+      if (state === 'form') mountForm();
+      if (state === 'session' || state === 'form') {
+        retry.focus();
+        await vi.advanceTimersByTimeAsync(500);
+        expect(retry.isConnected).toBe(false);
+      }
+      if (state === 'hidden') hidden.mockReturnValue(true);
+      if (state === 'superseded') {
+        fake.openSignIn.mockImplementationOnce(() => {});
+        await clerk.openSignIn();
+        expect(retry.isConnected).toBe(false);
+      }
+      const resume = vi.fn(() => true);
+      clerk.registerSignUpResumeHook(resume);
+      await vi.advanceTimersByTimeAsync(400);
+      retry.click();
+      if (state === 'retry') {
+        hidden.mockReturnValue(true);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(fake.openSignUp).toHaveBeenCalledOnce();
+        hidden.mockReturnValue(false);
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+      await vi.advanceTimersByTimeAsync(100);
+      expect(resume).not.toHaveBeenCalled();
+      expect(fake.closeSignUp).toHaveBeenCalledTimes(state === 'retry' ? 1 : 0);
+      expect(fake.openSignUp).toHaveBeenCalledTimes(state === 'retry' ? 2 : 1);
+      expect(fake.openSignUp.mock.lastCall![0].unsafeMetadata.wmSignupIntent).toBe('follow');
+    } finally {
+      hidden.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['hidden', 'closing', 'lingering'])('keeps retry available for a %s dialog and reopens once', async state => {
+    const fake = installFakeClerk(null);
+    const backdrop = document.createElement('div');
+    backdrop.className = 'cl-modalBackdrop';
+    backdrop.innerHTML = '<div role="dialog" aria-modal="true"></div>';
+    backdrop.hidden = state === 'hidden';
+    const dialog = backdrop.firstElementChild!;
+    Object.defineProperty(dialog, 'getClientRects', { value: () => [{}] });
+    fake.openSignUp.mockImplementationOnce(() => document.body.append(backdrop));
+    fake.closeSignUp.mockImplementationOnce(() => {
+      if (state !== 'closing') return;
+      const input = document.createElement('input');
+      Object.defineProperty(input, 'getClientRects', { value: () => [{}] });
+      dialog.append(input);
+      setTimeout(() => backdrop.remove(), 200);
+    });
+    const clerk = await import('@/services/clerk');
+    const { showToast } = await import('@/utils/toast');
+    await clerk.initClerk();
+    vi.useFakeTimers();
+    try {
+      await clerk.openSignUp('follow');
+      await vi.advanceTimersByTimeAsync(40_000);
+      const retry = document.querySelector<HTMLButtonElement>('.toast-notification-action');
+      expect(retry).not.toBeNull();
+      expect(dialog.contains(retry)).toBe(state !== 'hidden');
+      Object.defineProperty(retry!, 'getClientRects', { value: () => [{}] });
+      retry!.focus();
+      if (state === 'lingering') showToast('Export failed');
+      await vi.advanceTimersByTimeAsync(500);
+      expect(document.activeElement).toBe(retry);
+      expect(clerk.describeAuthFormState().controlCount).toBe(0);
+      if (state === 'hidden') {
+        backdrop.hidden = false;
+        await vi.advanceTimersByTimeAsync(500);
+        expect(dialog.contains(retry)).toBe(true);
+        expect(document.activeElement).toBe(retry);
+        backdrop.hidden = true;
+        await vi.advanceTimersByTimeAsync(500);
+        expect(retry!.parentElement?.parentElement).toBe(document.body);
+      }
+      retry!.click();
+      expect(fake.closeSignUp).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(state === 'closing' ? 199 : 1999);
+      expect(fake.openSignUp).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(backdrop.isConnected).toBe(state !== 'closing');
+      expect(fake.openSignUp).toHaveBeenCalledTimes(2);
+      expect(fake.openSignUp.mock.lastCall![0].unsafeMetadata.wmSignupIntent).toBe('follow');
+    } finally {
+      backdrop.remove();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['mounted', 'failed', 'superseded'])('keeps the MCP dismissal watch through a retry gap (%s)', async outcome => {
+    const fake = installFakeClerk(null);
+    fake.openSignIn.mockImplementationOnce(() => {
+      document.body.insertAdjacentHTML('beforeend', '<div class="cl-modal"></div>');
+    }).mockImplementationOnce(() => {
+      if (outcome === 'mounted') setTimeout(mountForm, 1500);
+    });
+    const clerk = await import('@/services/clerk');
+    const { watchSignInDismissal } = await import('@/services/sign-in-dismissal');
+    await clerk.initClerk();
+    vi.useFakeTimers();
+    const onDismissed = vi.fn();
+    const watch = watchSignInDismissal({ isOpen: clerk.isClerkSignInOpen, onDismissed });
+    try {
+      await clerk.openSignIn();
+      await vi.advanceTimersByTimeAsync(40_000);
+      document.querySelector<HTMLButtonElement>('.toast-notification-action')!.click();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(onDismissed).not.toHaveBeenCalled();
+      if (outcome === 'failed') {
+        await vi.advanceTimersByTimeAsync(38_100);
+        expect(onDismissed).not.toHaveBeenCalled();
+      } else {
+        if (outcome === 'superseded') await clerk.openSignIn();
+        expect(document.querySelector('.cl-modal input')).not.toBeNull();
+        document.querySelector('.cl-modal')!.remove();
+      }
+      await vi.advanceTimersByTimeAsync(1200);
+      expect(onDismissed).toHaveBeenCalledExactlyOnceWith('closed');
+    } finally {
+      watch.cancel();
+      vi.useRealTimers();
+    }
+  });
+
+  it('lets the header retry a stalled open before its deadline without a stale warning', async () => {
+    const fake = installFakeClerk(null);
+    fake.openSignIn.mockImplementationOnce(() => {});
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    const { AuthHeaderWidget } = await import('@/components/AuthHeaderWidget');
+    const widget = new AuthHeaderWidget();
+    const button = widget.getElement().querySelector<HTMLButtonElement>('.auth-signin-btn')!;
+    vi.useFakeTimers();
+    try {
+      button.click();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(fake.openSignIn).toHaveBeenCalledTimes(1);
+      expect(button.hasAttribute('aria-busy')).toBe(false);
+      button.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fake.openSignIn).toHaveBeenCalledTimes(2);
+      expect(document.querySelector('.cl-modal input')).not.toBeNull();
+      expect(button.hasAttribute('aria-busy')).toBe(false);
+      document.querySelector('.cl-modal')!.remove();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(document.querySelector('.toast-notification')).toBeNull();
+    } finally {
+      widget.destroy();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([true, false])('keeps a third status clear of both actions (retry first: %s)', async retryFirst => {
+    const { showToast } = await import('@/utils/toast');
+    const retry = () => showToast('Sign in failed', 30000, { label: 'Try again', onClick: vi.fn() }, true);
+    const undo = () => showToast('Preset applied', 8000, { label: 'Undo', onClick: vi.fn() });
+    const actions = retryFirst ? [retry(), undo()] : [undo(), retry()];
+    const status = showToast('Export failed', 4000, undefined, true);
+    expect(actions.every(action => action.isConnected)).toBe(true);
+    expect(actions.filter(action => action.classList.contains('toast-notification--raised'))).toHaveLength(1);
+    expect(status.classList.contains('toast-notification--center')).toBe(true);
+  });
+
+  it('reuses the bottom after the first of three preserved actions leaves', async () => {
+    const { showToast } = await import('@/utils/toast');
+    const add = () => showToast('Notice', 4000, { label: 'Retry', onClick: vi.fn() }, true);
+    const bottom = add();
+    add();
+    add();
+    bottom.remove();
+    expect(add().matches('.toast-notification--raised, .toast-notification--center')).toBe(false);
+  });
+
+  it('keeps a focused preset Undo action available when a late sign-in warning appears', async () => {
+    const fake = installFakeClerk(null);
+    fake.openSignIn.mockImplementation(() => {});
+    const clerk = await import('@/services/clerk');
+    const { showToast } = await import('@/utils/toast');
+    await clerk.initClerk();
+    vi.useFakeTimers();
+    try {
+      const opened = clerk.openSignIn();
+      await vi.advanceTimersByTimeAsync(9_500);
+      const undo = vi.fn();
+      showToast('Preset applied', 8000, { label: 'Undo', onClick: undo });
+      const button = document.querySelector<HTMLButtonElement>('.toast-notification-action')!;
+      button.focus();
+      await vi.advanceTimersByTimeAsync(500);
+      await opened;
+      expect(document.body.textContent).toContain('still loading');
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(document.body.textContent).toContain('Try again');
+      expect(document.activeElement).toBe(button);
+      button.click();
+      expect(undo).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(300);
+      expect(document.querySelector('.toast-notification--raised')?.textContent).toContain('Sign in could not open');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('retires preset Undo when a newer dashboard update takes over from the sign-in notice', async () => {
+    const { showToast } = await import('@/utils/toast');
+    const { reportClerkSurfaceFailure } = await import('@/services/clerk');
+    showToast('Preset applied', 8000, { label: 'Undo', onClick: vi.fn() });
+    reportClerkSurfaceFailure('open-sign-in', 'auth-form-not-visible', new Error('fixture'));
+    expect(document.querySelector('.toast-notification-action')).not.toBeNull();
+    showToast('Team dashboard updated');
+    expect(document.querySelector('.toast-notification-action')).toBeNull();
+    expect(document.querySelectorAll('.toast-notification')).toHaveLength(1);
+  });
+
+  it.each(['missing', 'session', 'form'])('rechecks a stalled form on tab return (%s)', async (state) => {
+    const fake = installFakeClerk(null);
+    fake.openSignIn.mockImplementation(() => {});
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    vi.useFakeTimers();
+    const failure = vi.fn();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    window.addEventListener('wm:auth-unavailable', failure);
+    try {
+      const first = clerk.openSignIn();
+      await vi.advanceTimersByTimeAsync(5000);
+      const second = clerk.openSignIn();
+      await vi.advanceTimersByTimeAsync(10000);
+      await Promise.all([first, second]);
+      expect(failure).not.toHaveBeenCalled();
+      if (state === 'session') fake.user = { id: 'fixture' };
+      if (state === 'form') mountForm();
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(failure).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(failure).toHaveBeenCalledTimes(state === 'missing' ? 1 : 0);
+      if (state !== 'missing') expect(document.querySelector('.toast-notification')).toBeNull();
+    } finally {
+      hidden.mockRestore();
+      window.removeEventListener('wm:auth-unavailable', failure);
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['missing', 'recovered', 'superseded'])('defers a thrown retry failure while hidden (%s)', async (result) => {
+    const fake = installFakeClerk(null);
+    const fail = () => { throw new Error('components not ready'); };
+    fake.openSignIn.mockImplementationOnce(fail).mockImplementationOnce(fail);
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    vi.useFakeTimers();
+    const failure = vi.fn();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    window.addEventListener('wm:auth-unavailable', failure);
+    try {
+      const opened = clerk.openSignIn();
+      await vi.advanceTimersByTimeAsync(100);
+      await opened;
+      expect(fake.openSignIn).toHaveBeenCalledTimes(2);
+      expect(failure).not.toHaveBeenCalled();
+      if (result === 'recovered') fake.user = { id: 'signed-in' };
+      if (result === 'superseded') {
+        await clerk.openSignUp();
+        document.querySelector('.cl-modal')?.remove();
+      }
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(failure).toHaveBeenCalledTimes(result === 'missing' ? 1 : 0);
+    } finally {
+      hidden.mockRestore();
+      window.removeEventListener('wm:auth-unavailable', failure);
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the in-app fallback of a running desktop sign-in after a duplicate click', async () => {
+    const fake = installFakeClerk(null);
+    const previousKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+    vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', 'pk_test_' + btoa('clerk.worldmonitor.app$'));
+    const waiting = vi.fn<(actions: { onInApp(): void }) => () => void>(() => () => {});
+    let cancel!: () => void;
+    const start = new Promise<void>((_, reject) => { cancel = () => reject('cancelled'); });
+    const invoke = vi.fn(async (name: string) => {
+      if (name === 'start_desktop_browser_sign_in') return start;
+      if (name === 'cancel_desktop_browser_sign_in') cancel();
+    });
+    const toast = vi.fn((await vi.importActual<typeof import('@/utils/toast')>('@/utils/toast')).showToast);
+    vi.doMock('@/config/desktop-runtime', () => ({ isDesktopRuntime: () => true }));
+    vi.doMock('@/services/clerk-desktop-relay', () => ({ installClerkDesktopRelay: () => true }));
+    vi.doMock('@/services/tauri-bridge', () => ({ invokeTauri: invoke }));
+    vi.doMock('@/utils/desktop-sign-in-waiting', () => ({ showDesktopSignInWaiting: waiting }));
+    vi.doMock('@/utils/toast', () => ({ showToast: toast }));
+    try {
+      const clerk = await import('@/services/clerk');
+      await clerk.openSignIn();
+      await vi.waitFor(() => expect(waiting).toHaveBeenCalledOnce());
+      await clerk.openSignIn();
+      await vi.waitFor(() => expect(toast).toHaveBeenCalledWith('Finish signing in in your browser.', 6000));
+      expect(waiting).toHaveBeenCalledOnce();
+      vi.useFakeTimers();
+      fake.openSignIn.mockImplementationOnce(() => {});
+      waiting.mock.calls[0]![0].onInApp();
+      expect(fake.openSignIn).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(40_000);
+      document.querySelector<HTMLButtonElement>('.toast-notification-action')!.click();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(fake.openSignIn).toHaveBeenCalledTimes(2);
+      expect(waiting).toHaveBeenCalledOnce();
+      expect(invoke.mock.calls.filter(([name]) => name === 'start_desktop_browser_sign_in')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+      vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', previousKey);
+      vi.doUnmock('@/config/desktop-runtime');
+      vi.doUnmock('@/services/clerk-desktop-relay');
+      vi.doUnmock('@/services/tauri-bridge');
+      vi.doUnmock('@/utils/desktop-sign-in-waiting');
+      vi.doUnmock('@/utils/toast');
     }
   });
 

@@ -692,7 +692,10 @@
       "searchAllIntel": "Szukaj we wszystkich danych",
       "countryBrief": "Przegląd kraju",
       "oilEnergy": "Ropa i energia",
-      "popularSearches": "Popularne wyszukiwania"
+      "popularSearches": "Popularne wyszukiwania",
+      "historyUnavailable": "Historia nagłówków jest niedostępna. Pozostałe wyniki są nadal widoczne.",
+      "historyLimited": "Historia nagłówków obejmuje tylko ostatnie {{hours}} godz.",
+      "noPartialMatches": "Brak dopasowań w dostępnych wynikach"
     },
     "signal": {
       "title": "WYKONANIE INTELIGENCJI",
@@ -4981,6 +4984,11 @@
       "animatedCounters": "Liczniki animowane dla kluczowych wskaźników gospodarczych",
       "tabbedComparison": "Porównanie wydarzeń konfliktowych w kartach według regionów"
     }
+  },
+  "telegramReconnect": {
+    "label": "Powiadomienia w Telegramie",
+    "message": "Wysyłanie podsumowań w Telegramie jest wstrzymane. Potwierdź czat w ustawieniach powiadomień.",
+    "action": "Połącz ponownie z Telegramem"
   },
   "connectivity": {
     "offlineCached": "Offline — wyświetlanie danych z pamięci podręcznej z {{freshness}}.",

@@ -683,7 +683,10 @@
       "searchAllIntel": "すべての情報を検索",
       "countryBrief": "国の概要",
       "oilEnergy": "石油・エネルギー",
-      "popularSearches": "人気の検索"
+      "popularSearches": "人気の検索",
+      "historyUnavailable": "見出しの履歴を取得できません。他の検索結果は引き続き表示されます。",
+      "historyLimited": "見出しの履歴は過去{{hours}}時間に限られます。",
+      "noPartialMatches": "取得できた結果に一致するものはありません"
     },
     "signal": {
       "title": "インテリジェンス所見",
@@ -4882,6 +4885,11 @@
       "animatedCounters": "主要経済指標のアニメーション カウンター",
       "tabbedComparison": "地域別紛争イベントのタブ付き比較"
     }
+  },
+  "telegramReconnect": {
+    "label": "Telegramの通知",
+    "message": "Telegramへのダイジェスト配信は一時停止中です。通知設定でチャットを確認してください。",
+    "action": "Telegramを再接続"
   },
   "connectivity": {
     "offlineCached": "オフライン — {{freshness}}からのキャッシュデータを表示しています。",

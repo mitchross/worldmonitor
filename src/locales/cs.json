@@ -692,7 +692,10 @@
       "searchAllIntel": "Hledat ve všech datech",
       "countryBrief": "Přehled země",
       "oilEnergy": "Ropa a energie",
-      "popularSearches": "Oblíbená hledání"
+      "popularSearches": "Oblíbená hledání",
+      "historyUnavailable": "Historie titulků není dostupná. Ostatní výsledky se stále zobrazují.",
+      "historyLimited": "Historie titulků zahrnuje pouze posledních {{hours}} hodin.",
+      "noPartialMatches": "V dostupných výsledcích nejsou žádné shody"
     },
     "signal": {
       "title": "ZPRAVODAJSKÉ ZJIŠTĚNÍ",
@@ -4981,6 +4984,11 @@
       "animatedCounters": "Animované čítače pro klíčové ekonomické ukazatele",
       "tabbedComparison": "Tabelované porovnání konfliktních událostí podle regionu"
     }
+  },
+  "telegramReconnect": {
+    "label": "Oznámení přes Telegram",
+    "message": "Posílání přehledů přes Telegram je pozastaveno. Potvrďte chat v nastavení oznámení.",
+    "action": "Znovu připojit Telegram"
   },
   "connectivity": {
     "offlineCached": "Offline — zobrazuji data z mezipaměti z {{freshness}}.",

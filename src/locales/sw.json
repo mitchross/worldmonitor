@@ -709,6 +709,9 @@
       "recent": "Utafutaji wa Hivi Karibuni",
       "empty": "Tafuta data au endesha amri",
       "noResults": "Hakuna matokeo",
+      "historyUnavailable": "Historia ya vichwa vya habari haipatikani. Matokeo mengine bado yanaonyeshwa.",
+      "historyLimited": "Historia ya vichwa vya habari inaonyesha saa {{hours}} zilizopita pekee.",
+      "noPartialMatches": "Hakuna matokeo yanayolingana kati ya yale yanayopatikana",
       "resultAnnouncement_one": "{{count}} tokeo la {{query}}",
       "resultAnnouncement_other": "{{count}} matokeo ya {{query}}",
       "commands": "Amri",
@@ -4846,6 +4849,11 @@
     "refresh": "Onyesha upya",
     "all": "Wote",
     "dismiss": "Funga"
+  },
+  "telegramReconnect": {
+    "label": "Arifa za Telegram",
+    "message": "Utumaji wa mihtasari kwenye Telegram umesitishwa kwa muda. Thibitisha gumzo lako kwenye mipangilio ya arifa.",
+    "action": "Unganisha Telegram tena"
   },
   "connectivity": {
     "offlineCached": "Nje ya mtandao — inaonyesha data iliyohifadhiwa kutoka kwa {{freshness}}.",

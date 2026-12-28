@@ -4,6 +4,8 @@ All notable changes to World Monitor are documented here.
 
 ## [Unreleased]
 
+## [2.11.12] - 2026-12-27
+
 ### Added
 
 - **`worldmonitor login`: the CLI signs in with your World Monitor account** (#12673, npm `worldmonitor` 0.2.3). `worldmonitor login` opens World Monitor sign-in in your browser over OAuth, the same way MCP clients such as Claude connect, and data commands then use that account. A free account covers the free-account tools, such as `markets`, `conflicts` and `news`, within the free daily allowance, so trying the CLI no longer needs a paid API key. The sign-in is saved to `~/.config/worldmonitor/credentials.json`, readable only by your user on macOS and Linux, renewed on its own, and sent only to the MCP endpoint you signed in to. `worldmonitor logout` revokes it. An API key still takes precedence. `--no-open` and `--port` let you sign in on a remote machine through `ssh -L`.
@@ -21,11 +23,13 @@ All notable changes to World Monitor are documented here.
 
 ### Security
 
+- **Desktop dependency updates** (#13065, #13070). The Linux app now uses GLib 0.22.11, which fixes RUSTSEC-2024-0429. The desktop lockfile also drops the unused `zbus` dependency and three unmaintained crates.
 - **The Linux desktop app runs web content in WebKit's bubblewrap sandbox** (#12229). The AppImage and other Linux builds never enabled it, so a WebKit exploit ran with the user's full access. The app now turns it on when bubblewrap can create the namespaces it needs, and otherwise runs as before and records why in `desktop.log`. Setting `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` keeps it off.
 - **`worldmonitor web` no longer runs a dev server from a folder it finds by searching the current directory** (npm `worldmonitor` 0.2.3). The installed CLI walked up from the working directory and ran `npm run dev` in any folder whose `package.json` was named `world-monitor` next to a `vite.config.ts`, with the user's full environment, including `WORLDMONITOR_API_KEY`. It now starts a dev server only for the checkout the CLI itself runs from (`node cli/bin/worldmonitor.mjs web`) and opens the hosted dashboard everywhere else.
 
 ### Fixed
 
+- **Scheduled digests are no longer skipped when a run crosses the hour**: the digest job checked each user's hour as it reached them, so a run that started at 13:34 stopped sending to its 13:00 users at 14:00, and they got no digest that day. It now uses the hour the run started in.
 - **News items dated slightly ahead no longer say "in 2,700 seconds"**: the server keeps stories whose feed clock runs up to an hour ahead, and `formatTime` counted the seconds until then. They now read "now".
 - **Relative timestamps no longer say "60 minutes ago" or "24 hours ago"**: `formatTime` chose the unit before rounding, so an item from 59.5 minutes ago read "60 minutes ago" and one from 23.5 hours ago "24 hours ago". It now rounds first and moves to the next unit, so they read "1 hour ago" and "yesterday". The news coverage tooltip in the footer had the same fault and no longer says "from 60 min ago".
 - **Airport closure alerts are no longer lost or repeated** (#12806): a NOTAM closure whose alert could not be queued was saved as already sent, and new closures past the first three in one run never alerted. A failed alert is now retried on the next run, closures past the third alert on later runs, and a closure that already alerted does not alert again while it stays open, even if its source fails to answer in between. One that ends and soon returns alerts again after a quiet period of 4 to 6 hours if it is still open. Aviation disruption alerts follow the same rules.
