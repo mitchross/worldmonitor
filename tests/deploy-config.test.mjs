@@ -505,18 +505,19 @@ describe('vercel.json source matching', () => {
   });
 });
 
-describe('open data under /data/v1', () => {
+// v1 is frozen at its last day; v2 publishes daily (#13158). Both stay served.
+for (const version of ['v1', 'v2']) describe(`open data under /data/${version}`, () => {
   it('revalidates versioned open data hourly instead of caching it as immutable', () => {
-    assert.equal(effectiveCacheControl('/data/v1/chokepoints/latest.json'), 'public, max-age=3600');
+    assert.equal(effectiveCacheControl(`/data/${version}/chokepoints/latest.json`), 'public, max-age=3600');
   });
 
   it('keeps open data readable cross-origin', () => {
-    assert.equal(effectiveHeader('/data/v1/chokepoints/latest.csv', 'Access-Control-Allow-Origin'), '*');
+    assert.equal(effectiveHeader(`/data/${version}/chokepoints/latest.csv`, 'Access-Control-Allow-Origin'), '*');
   });
 
   it('lets the CDN serve stale open data briefly while it revalidates', () => {
     assert.equal(
-      effectiveHeader('/data/v1/chokepoints/latest.json', 'CDN-Cache-Control'),
+      effectiveHeader(`/data/${version}/chokepoints/latest.json`, 'CDN-Cache-Control'),
       'public, s-maxage=3600, stale-while-revalidate=600',
     );
   });
@@ -526,13 +527,14 @@ describe('open data under /data/v1', () => {
   });
 
   it('sends the bare dataset path to the committed datasheet instead of a 404', () => {
-    const datasheet = '/data/v1/chokepoints/README.md';
-    for (const source of ['/data/v1/chokepoints', '/data/v1/chokepoints/']) {
+    const datasheet = `/data/${version}/chokepoints/README.md`;
+    for (const source of [`/data/${version}/chokepoints`, `/data/${version}/chokepoints/`]) {
       const redirect = vercelConfig.redirects.find((entry) => entry.source === source);
       assert.deepEqual(redirect, { source, destination: datasheet, permanent: false }, `${source} must redirect to the datasheet`);
     }
     assert.ok(readFileSync(resolve(__dirname, `../public${datasheet}`), 'utf-8').length > 0);
-    const rewrite = vercelConfig.rewrites.find((entry) => entry.destination.startsWith('/api/open-data-chokepoints?'));
+    const rewrite = vercelConfig.rewrites.find((entry) => entry.source.startsWith(`/data/${version}/chokepoints/`));
+    assert.equal(rewrite.destination, `/api/open-data-chokepoints?version=${version.slice(1)}&file=:file`);
     const [prefix, pattern] = rewrite.source.split(':file');
     assert.equal(
       new RegExp(`^${pattern}$`).test(datasheet.slice(prefix.length)),
@@ -547,8 +549,8 @@ describe('open data under /data/v1', () => {
     return match[1];
   };
 
-  it('gives the self-hosted image the same hourly, cross-origin rule for /data/v1/', () => {
-    const block = nginxLocation('/data/v1/');
+  it(`gives the self-hosted image the same hourly, cross-origin rule for /data/${version}/`, () => {
+    const block = nginxLocation(`/data/${version}/`);
     assert.match(block, /add_header Cache-Control "public, max-age=3600";/);
     assert.match(block, /add_header Access-Control-Allow-Origin "\*" always;/);
     assert.match(nginxLocation('/data/'), /add_header Cache-Control "public, max-age=31536000, immutable";/);
@@ -1687,6 +1689,16 @@ const AFFILIATE_PARAM_IN_URL = /[?&](?:ref|wm_referral)=/;
 const DASHBOARD_CTA = /href[=:]\s*[{`'"]*(?:\$\{DASHBOARD_PATH\}|DASHBOARD_PATH|https:\/\/[a-z]+\.worldmonitor\.app\/dashboard)((?:[^`'"\s,}]|\s*\+\s*['"][^'"]*['"])*)/g;
 const INDEX_NOISE_IN_HREF = /href\s*[:=]\s*["'`][^"'`]*[?&](?:utm_[a-z0-9_]+|ref|wm_referral)=/i;
 
+// The strip prerenders news links exactly as each publisher's feed supplies
+// them, and some carry utm_* or ref. Neither our middleware nor the affiliate
+// capture reads another site's URL, so only same-site URLs are held to those
+// bans. Only a URL that opens a quoted value is dropped, so one nested in a
+// same-site query stays in the scan, as does one with an interpolated host.
+function withoutExternalUrls(source) {
+  return source.replace(/(?<=["'`])https?:\/\/([a-z0-9.-]+)[/?#][^\s"'`<>\\]*/gi, (url, host) =>
+    /(^|\.)worldmonitor\.app\.?$/i.test(host) ? url : '');
+}
+
 function readWelcomeSources() {
   const welcomeDir = resolve(__dirname, '../pro-test/src/welcome');
   const files = readdirSync(welcomeDir).filter((file) => file.endsWith('.tsx'));
@@ -2207,31 +2219,54 @@ describe('welcome landing page routing', () => {
     // reading as covered. Bump this deliberately when a CTA is added.
     assert.equal(scannedCtas, 12, `expected all 12 welcome dashboard CTAs to be scanned, saw ${scannedCtas}`);
 
-    const generatedWelcomeHtml = readFileSync(resolve(__dirname, '../public/pro/welcome.html'), 'utf-8');
+    const welcomeHtml = readFileSync(resolve(__dirname, '../public/pro/welcome.html'), 'utf-8');
+    const generatedWelcomeJs = withoutExternalUrls(readGeneratedWelcomeAsset(welcomeHtml));
+    // React serializes `&` as `&amp;` in attribute values, so a second-position
+    // param reads `&amp;ref=` in the prerendered HTML and would slip past a
+    // bare `[?&]` character class.
+    const generatedWelcomeHtml = withoutExternalUrls(welcomeHtml.replace(/&amp;/g, '&'));
     assert.doesNotMatch(
-      readGeneratedWelcomeAsset(generatedWelcomeHtml),
+      generatedWelcomeJs,
       AFFILIATE_PARAM_IN_URL,
       'generated welcome JS still ships affiliate referral CTAs — rebuild pro-test (npm run build:pro)'
     );
     assert.doesNotMatch(
-      // React serializes `&` as `&amp;` in attribute values, so a second-position
-      // param reads `&amp;ref=` in the prerendered HTML and would slip past a
-      // bare `[?&]` character class.
-      generatedWelcomeHtml.replace(/&amp;/g, '&'),
+      generatedWelcomeHtml,
       AFFILIATE_PARAM_IN_URL,
       'prerendered welcome HTML still ships affiliate referral CTAs — rebuild pro-test (npm run build:pro)'
     );
-    const generatedWelcomeJs = readGeneratedWelcomeAsset(generatedWelcomeHtml);
     assert.doesNotMatch(
       generatedWelcomeJs,
       INDEX_NOISE_IN_HREF,
       'generated welcome JS still ships an index-noise query on an href — middleware 308s utm_*, ref, and wm_referral'
     );
     assert.doesNotMatch(
-      generatedWelcomeHtml.replace(/&amp;/g, '&'),
+      generatedWelcomeHtml,
       INDEX_NOISE_IN_HREF,
       'prerendered welcome HTML still ships an index-noise query on an href'
     );
+  });
+
+  it('holds same-site links, and not publisher links, to the tracking-param bans', () => {
+    for (const publisher of [
+      'href="https://rt-english.com/news/1/?utm_source=rss&utm_medium=rss"',
+      'href="https://publisher.example/story?ref=rss"',
+      'href="https://worldmonitor.app.publisher.example/story?ref=rss"',
+    ]) {
+      assert.doesNotMatch(withoutExternalUrls(publisher), INDEX_NOISE_IN_HREF, publisher);
+      assert.doesNotMatch(withoutExternalUrls(publisher), AFFILIATE_PARAM_IN_URL, publisher);
+    }
+    for (const sameSite of [
+      'href="/dashboard?ref=welcome-nav"',
+      'href="https://worldmonitor.app/dashboard?ref=welcome-nav"',
+      'href="https://tech.worldmonitor.app/dashboard?a=1&ref=welcome-nav"',
+      'href="https://tech.worldmonitor.app./dashboard?ref=welcome-nav"',
+      'href:`https://${host}/dashboard?ref=welcome-nav`',
+      'href="/dashboard?returnTo=https://publisher.example/story&ref=welcome-nav"',
+    ]) {
+      assert.match(withoutExternalUrls(sameSite), INDEX_NOISE_IN_HREF, sameSite);
+      assert.match(withoutExternalUrls(sameSite), AFFILIATE_PARAM_IN_URL, sameSite);
+    }
   });
 
   it('treats a concatenated dashboard query as part of the CTA', () => {
