@@ -399,6 +399,7 @@
     "fflate@0.8": "0.8.3",
     "metro": "0.83.8",
     "stream-json": "$stream-json",
-    "katex": "0.18.2"
+    "katex": "0.18.2",
+    "domutils": "4.1.2"
   }
 }
