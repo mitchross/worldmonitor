@@ -174,6 +174,7 @@ import {
 export {
   MAX_LIVE_PULSE_SNAPSHOT_AGE_DAYS,
   livePulseSnapshotAgeDays,
+  resolveCommittedLivePulseSnapshotPath,
   resolveLatestLivePulseSnapshotPath,
 } from './check-crawlable-live-pulse.mjs';
 
@@ -848,7 +849,7 @@ function dataDownload(contentUrl, encodingFormat = 'application/json') {
 // these values to scripts/build-open-data-chokepoints.mjs.
 export const CHOKEPOINT_OPEN_DATA = Object.freeze({
   identifier: 'worldmonitor-chokepoint-status',
-  basePath: '/data/v1/chokepoints/',
+  basePath: '/data/v2/chokepoints/',
   licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
 });
 
@@ -2096,7 +2097,7 @@ function probeGitFileLastmod(rootDir, relativePath) {
 // clocks stop inheriting whatever the freeze last committed. Relative paths
 // resolve against rootDir (production never passes this), absolute paths are
 // read as-is so tests can point at temp-dir snapshots. Omitting it preserves
-// the default newest committed snapshot. Injected pulses still need the
+// the default: the newest committed snapshot, or the fixture inside node:test. Injected pulses still need the
 // required sections and a capture date that agrees with any canonical filename.
 export async function loadCorpusData({
   rootDir = DEFAULT_ROOT,
