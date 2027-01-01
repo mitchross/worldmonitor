@@ -10,7 +10,7 @@ import { LOCAL_BY_SOURCE } from './shared/us-local-feeds.js';
 import { isUsMedia, isUsSource, NWS, USGS, usIncidentSources } from './shared/us-public-safety-sources.js';
 import { usLocality, nwsLocation } from './shared/us-incident-evidence.mjs';
 import { incidentConsensus, runFranceShadow as runShadow, shadowTrial } from './lib/france-jev-shadow.mjs';
-import { frenchLocality, qualifySiteDepartment, stripNearbyCities } from './shared/france-localities.mjs';
+import { citedSites, frenchLocality, mentionsCommune, qualifySiteDepartment, stripNearbyCities } from './shared/france-localities.mjs';
 
 register();
 const { buildMultiAreaLocation, geolocateReport, redactPersonalAddress, stripWireDateline } = await import('../server/worldmonitor/incidents/geolocate.ts');
@@ -174,12 +174,10 @@ function eligibleReports(latest, sources, revoked, now) {
       : authority === 'local_media'
         ? row.sourcePublishedAt + LOCAL_MEDIA_EXPIRY_MS
         : null;
-    // Long verbatim headlines from the same state and hour are syndicated evidence,
-    // not independent corroboration. Short or paraphrased stories stay separate.
-    const copyKey = local && !local.agency && row.title.split(/\s+/).length >= 9
-      ? 'us-copy-' + createHash('sha256').update(JSON.stringify([
-        local.state, Math.floor(row.sourcePublishedAt / 3600000), row.title,
-      ])).digest('hex') : null;
+    // Keep CBS and state agency reports pinned to their own article/notice key so
+    // official notices never collapse into local-media syndication. Local media
+    // outlets cluster in IncidentTracker with same-city, subject, and reprint guards.
+    const isolatedUsKey = (media && (!local || local.agency)) ? row.reportId : null;
     reports.push({
       reportId: row.reportId, source: row.sourceId, language: row.language,
       authority,
@@ -191,8 +189,7 @@ function eligibleReports(latest, sources, revoked, now) {
         providerGeometry: { ...row.eventLocation, provenance: 'official_notice' },
         externalEventKey: canonicalUrl,
       } : {}),
-      ...(media ? { externalEventKey: copyKey ?? row.reportId } : {}),
-      ...(copyKey ? { syndicationKey: copyKey } : {}),
+      ...(isolatedUsKey ? { externalEventKey: isolatedUsKey } : {}),
       ...(local ? { incidentSiteLabel: site.label } : {}),
       // geographicScope describes the publisher, never the event.
     });
@@ -286,6 +283,17 @@ function locateReport(report) {
       const explicit = frenchLocality(clause, evidence);
       if (explicit) return { ...explicit, redactedPersonalAddress: redacted };
     }
+  }
+  // Prefer an unambiguous French commune named in the headline to a city the
+  // summary merely mentions (e.g. a train destination), unless the summary puts
+  // something "à/au <city>" elsewhere and never names the headline commune.
+  const titleBase = geolocateReport({ ...report, title, summary: '' });
+  if (titleBase.precision === 'unknown' && titleBase.provenance !== 'conflicting_evidence') {
+    const titleCommune = frenchLocality(redactPersonalAddress(title).sanitized, evidence);
+    const elsewhere = titleCommune && !mentionsCommune(summary, titleCommune.label)
+      && citedSites(redactPersonalAddress(summary).sanitized).some(site =>
+        geolocateReport({ ...report, title: '', summary: site }).precision !== 'unknown' || frenchLocality(site, evidence));
+    if (titleCommune && !elsewhere) return { ...titleCommune, redactedPersonalAddress: redacted };
   }
   const base = geolocateReport({ ...report, title, summary });
   if (base.precision !== 'unknown' || base.provenance === 'conflicting_evidence') return base;
