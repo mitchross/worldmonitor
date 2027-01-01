@@ -1,14 +1,13 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useSyncExternalStore } from 'react';
 import { Check, ShieldCheck, ArrowRight, Loader2, Link2 } from 'lucide-react';
 import { planReviewPath } from '../../../shared/plan-review';
-import { startCheckout, subscribeCheckoutPhase, type CheckoutPhase } from '../services/checkout';
+import { reopenAnnualSwitchStatus, subscribeCheckoutPhase, type CheckoutPhase } from '../services/checkout';
+import { annualSwitchState, subscribeAnnualSwitch } from '../services/annual-switch-state';
 import { createTimeoutSignal } from '../services/timeout-signal';
 import { CheckoutConsent } from './CheckoutConsent';
 import { PricingAssistant } from './PricingAssistant';
 import type { PricingTier } from './pricing-answers';
 import { t, tArray, currentLanguageBase } from '../i18n';
-import type { CheckoutAttribution } from '../../../shared/checkout-attribution';
-import type { DesktopCheckoutHandoff } from '../../../shared/desktop-checkout-handoff';
 import { activePromo, formatPromoEnd, type PromoCampaign } from '../../../shared/promo-campaign';
 
 // Static fallback from build-time generation (used while fetching live prices)
@@ -36,8 +35,8 @@ import {
   resolveProEndpointFallbackUrl,
 } from '../../../shared/checkout-api-origin';
 
-function usePricingData(): Tier[] {
-  const [tiers, setTiers] = useState<Tier[]>(fallbackTiers as Tier[]);
+export function usePricingData(): Tier[] | null {
+  const [tiers, setTiers] = useState<Tier[] | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -50,14 +49,15 @@ function usePricingData(): Tier[] {
           fallbackUrl,
           (url) => fetch(url, { signal: createTimeoutSignal(5000) }),
         );
-        if (!res.ok) return;
-        const data = await res.json();
-        if (!cancelled && data?.tiers?.length) {
-          setTiers(data.tiers as Tier[]);
+        const data = res.ok ? await res.json() : null;
+        if (Array.isArray(data?.tiers)) {
+          if (!cancelled) setTiers(data.tiers);
+          return;
         }
       } catch {
-        /* keep fallback */
+        /* Use the published list prices when the live catalog is unreachable. */
       }
+      if (!cancelled) setTiers(fallbackTiers);
     };
     void loadCatalog();
     return () => { cancelled = true; };
@@ -70,7 +70,7 @@ function usePricingData(): Tier[] {
  * The running promotion, set only after mount so it never reaches prerendered
  * HTML or structured data, and cleared at its end instant on a page left open.
  */
-function useActivePromo(): PromoCampaign | null {
+export function useActivePromo(): PromoCampaign | null {
   const [promo, setPromo] = useState<PromoCampaign | null>(null);
   useEffect(() => {
     const running = activePromo(Date.now());
@@ -147,7 +147,7 @@ const BAND_TIER_KEY = 'enterprise';
  * value when the locale hasn't translated this tier yet. Generated tiers
  * carry a stable localeKey so display-name changes do not affect lookup.
  */
-function localizeTier(tier: Tier): {
+export function localizeTier(tier: Tier): {
   description: string;
   features: string[];
   highlightFeatures?: string[];
@@ -170,7 +170,7 @@ function localizeTier(tier: Tier): {
   return { description, features, highlightFeatures, cta };
 }
 
-function formatPrice(tier: Tier, billing: 'monthly' | 'annual'): { amount: string; suffix: string } {
+export function formatPrice(tier: Tier, billing: 'monthly' | 'annual'): { amount: string; suffix: string } {
   // Free tier
   if (tier.price === 0) {
     return { amount: "$0", suffix: t('pricing.suffixForever') };
@@ -190,7 +190,13 @@ function formatPrice(tier: Tier, billing: 'monthly' | 'annual'): { amount: strin
   return { amount: `$${tier.monthlyPrice}`, suffix: t('pricing.suffixPerMonth') };
 }
 
-function ProPriceEstimate({ productId, billing }: { productId: string; billing: 'monthly' | 'annual' }) {
+export function checkoutPriceLabel(price: ReturnType<typeof formatPrice>, period: 'monthly' | 'annual', promo: PromoPricing | null) {
+  return promo && period === 'annual'
+    ? `${promo.promoLabel} ${t('pricing.promo.suffixFirstYear')}. ${t('pricing.promo.annualNoteShortYearlyOnly', { listPrice: promo.listLabel })}`
+    : `${price.amount}${price.suffix}`;
+}
+
+export function ProPriceEstimate({ productId, billing }: { productId: string; billing: 'monthly' | 'annual' }) {
   const [estimate, setEstimate] = useState<{ productId: string; billing: string; country: string; total: string; tax: string }>();
   useEffect(() => {
     let cancelled = false;
@@ -312,7 +318,7 @@ function getCtaProps(tier: Tier, billing: 'monthly' | 'annual'): CtaProps {
 const PRIMARY_CTA_CLASS = 'border border-wm-green bg-wm-green text-wm-bg hover:bg-green-300';
 // Every plan's CTA must read as a button: grey-on-grey made the non-Pro plans
 // look like they had no way to buy (a customer asked how to get API Starter).
-const SECONDARY_CTA_CLASS = 'border border-wm-green text-wm-green bg-wm-green/10 hover:bg-wm-green/20';
+export const SECONDARY_CTA_CLASS = 'border border-wm-green text-wm-green bg-wm-green/10 hover:bg-wm-green/20';
 
 function PlanLink({ path, name }: { path: string; name: string }) {
   const [result, setResult] = useState<'copied' | 'manual'>();
@@ -347,11 +353,11 @@ function PlanLink({ path, name }: { path: string; name: string }) {
 }
 
 /**
- * The tier CTA — rendered identically by the card columns and the Enterprise
- * band, so the checkout spinner/disabled semantics and the external-link rel
- * policy can never drift between the two surfaces.
+ * The tier CTA — rendered identically by the card columns, the Enterprise
+ * band and the review page, so the checkout spinner/disabled semantics and the
+ * external-link rel policy can never drift between them.
  */
-function TierCta({ cta, highlighted, loadingProductId, rateLimited, onCheckout }: {
+export function TierCta({ cta, highlighted, loadingProductId, rateLimited, onCheckout }: {
   cta: CtaProps;
   highlighted: boolean;
   loadingProductId: string | null;
@@ -455,17 +461,26 @@ function readPlanReview() {
   }
 }
 
-export function PricingSection({
-  refCode,
-  attributionSource,
-  checkoutAttribution,
-  desktopHandoff,
-}: {
-  refCode?: string;
-  attributionSource?: string;
-  checkoutAttribution?: CheckoutAttribution;
-  desktopHandoff?: DesktopCheckoutHandoff;
+export function useCheckoutStatus() {
+  // Loading state is driven by the service's checkout phase. Only the
+  // auth loading and `creating_checkout` phases disable the clicked CTA.
+  // During the Clerk modal window, phase stays idle —
+  // the modal backdrop is the user's feedback, so locking the pricing
+  // section underneath adds no value and creates recovery problems
+  // (watchdogs, DOM polling) that we don't need.
+  const [phase, setPhase] = useState<CheckoutPhase>({ kind: 'idle' });
+  const loadingProductId = phase.kind === 'loading_auth' || phase.kind === 'creating_checkout'
+    ? phase.productId : null;
+  const rateLimited = phase.kind === 'rate_limited';
+  useEffect(() => subscribeCheckoutPhase(setPhase), []);
+  return { loadingProductId, rateLimited };
+}
+
+export function PricingSection({ onCheckout, userId }: {
+  userId?: string;
+  onCheckout: (productId: string, review?: string, switchUserId?: string) => void;
 }) {
+  const plan = useSyncExternalStore(subscribeAnnualSwitch, () => annualSwitchState(userId ?? null), () => undefined);
   // Capture the product before App consumes the one-use sign-in URL.
   const [resumeProduct] = useState(() => {
     const previous: unknown = window.history.state?.pricingProductId;
@@ -489,30 +504,17 @@ export function PricingSection({
     window.addEventListener('hashchange', syncReview);
     return () => window.removeEventListener('hashchange', syncReview);
   }, []);
-  const [defaultBilling, setDefaultBilling] = useState<'monthly' | 'annual'>(() => {
+  const [defaultBilling] = useState<'monthly' | 'annual'>(() => {
     const planKey = new URLSearchParams(window.location.search).get('wm_reactivate_plan');
-    return planKey?.endsWith('_annual') ? 'annual' : 'monthly';
+    // API monthly keys have no period suffix. Unknown links use the public default.
+    return planKey && ['pro_monthly', 'pro_monthly_mcp', 'pro_business_monthly', 'api_starter', 'api_business'].includes(planKey)
+      ? 'monthly' : 'annual';
   });
-  // Loading state is driven by the service's checkout phase. Only the
-  // auth loading and `creating_checkout` phases disable the clicked CTA.
-  // During the Clerk modal window, phase stays idle —
-  // the modal backdrop is the user's feedback, so locking the pricing
-  // section underneath adds no value and creates recovery problems
-  // (watchdogs, DOM polling) that we don't need.
-  const [phase, setPhase] = useState<CheckoutPhase>({ kind: 'idle' });
-  const loadingProductId = phase.kind === 'loading_auth' || phase.kind === 'creating_checkout'
-    ? phase.productId : null;
-  const rateLimited = phase.kind === 'rate_limited';
-  const TIERS = usePricingData();
+  const { loadingProductId, rateLimited } = useCheckoutStatus();
+  const catalog = usePricingData();
+  const TIERS = catalog?.length ? catalog : fallbackTiers;
   const billing = selectedBilling ?? resumedBillingMode(TIERS, resumeProduct) ?? defaultBilling;
   const promo = useActivePromo();
-  // The offer is yearly only, so a monthly default would hide it. A
-  // reactivation link naming a plan still decides the starting mode.
-  useEffect(() => {
-    if (!promo) return;
-    if (new URLSearchParams(window.location.search).get('wm_reactivate_plan')) return;
-    setDefaultBilling('annual');
-  }, [promo]);
   const promoTier = promo ? TIERS.find((tier) => tier.annualProductId === promo.productId) : undefined;
   const promoStripPricing = promoTier ? promoPricingForTier(promoTier, promo) : null;
   const promoEnd = promo ? promoEndLabel(promo) : '';
@@ -525,23 +527,10 @@ export function PricingSection({
   const gridTiers = TIERS.filter(tier => tierKey(tier) !== BAND_TIER_KEY);
   const bandTier = TIERS.find(tier => tierKey(tier) === BAND_TIER_KEY);
 
-  useEffect(() => subscribeCheckoutPhase(setPhase), []);
   // Decided after mount: the page is prerendered, and the visitor's time zone
   // and languages exist only in the browser.
   const [showWeChatPass, setShowWeChatPass] = useState(false);
   useEffect(() => setShowWeChatPass(isMainlandChinaVisitor(currentVisitorLocale())), []);
-
-  // checkoutInFlight in the service guards concurrent doCheckout runs.
-  // The handler is fire-and-forget — no local loading state to manage.
-  const handleCheckout = useCallback((productId: string, review?: string) => {
-    void startCheckout(productId, {
-      review,
-      referralCode: refCode,
-      attributionSource,
-      checkoutAttribution,
-      desktopHandoff,
-    });
-  }, [refCode, attributionSource, checkoutAttribution, desktopHandoff]);
 
   return (
     <section id="pricing" className="pt-20 pb-24 px-4 sm:px-6 border-t border-wm-border bg-wm-bg">
@@ -592,13 +581,6 @@ export function PricingSection({
                   is covered by the backdrop anyway; locking during the
                   modal was unnecessary. */}
               {t('pricing.billingAnnual')}
-              <span className={`font-mono text-xs px-1.5 py-0.5 rounded ${
-                billing === 'annual'
-                  ? 'bg-wm-bg/15 text-wm-bg'
-                  : 'bg-wm-green/10 text-wm-green'
-              }`}>
-                {t('pricing.saveAnnual')}
-              </span>
             </button>
           </div>
 
@@ -650,12 +632,11 @@ export function PricingSection({
             // Build a localized tier shape so getCtaProps picks the right
             // CTA label per locale (link CTAs read tier.cta directly).
             const localizedTier: Tier = { ...tier, cta: localized.cta };
+            const proPlan = tierKey(tier) === 'pro' ? plan : undefined;
             const cta = getCtaProps(localizedTier, billing);
             const tierPromo = promoPricingForTier(tier, promo);
             const period = cta.type === 'checkout' && cta.billedMonthlyOnly ? 'monthly' : billing;
-            const reviewPrice = tierPromo && period === 'annual'
-              ? `${tierPromo.promoLabel} ${t('pricing.promo.suffixFirstYear')}. ${t('pricing.promo.annualNoteShortYearlyOnly', { listPrice: tierPromo.listLabel })}`
-              : `${price.amount}${price.suffix}`;
+            const reviewPrice = checkoutPriceLabel(price, period, tierPromo);
 
             return (
               <div
@@ -753,9 +734,17 @@ export function PricingSection({
                       <>
                         <span data-price-amount="" className="text-3xl sm:text-4xl xl:text-[1.75rem] font-display font-medium tabular-nums break-words hyphens-auto text-wm-text">{price.amount}</span>
                         <span className="text-sm text-wm-muted ml-1 whitespace-nowrap">{price.suffix}</span>
+                        {period === 'annual' && !!tier.annualPrice && !!tier.monthlyPrice && tier.annualPrice < tier.monthlyPrice * 12 && (
+                          <div className="mt-1 text-xs text-wm-muted">
+                            ${(tier.annualPrice / 12).toFixed(2)}{t('pricing.suffixPerMonth')}
+                            <span className="ml-2 rounded bg-wm-green/10 px-1.5 py-0.5 font-mono text-wm-green">
+                              {t('pricing.saveAnnual', { percent: Math.round((1 - tier.annualPrice / (tier.monthlyPrice * 12)) * 100) })}
+                            </span>
+                          </div>
+                        )}
                       </>
                     )}
-                    {tierKey(tier) === 'pro' && cta.type === 'checkout' && !cta.billedMonthlyOnly &&
+                    {!proPlan && tierKey(tier) === 'pro' && cta.type === 'checkout' && !cta.billedMonthlyOnly &&
                       !hasDiscount && !tierPromo && promo?.productId !== cta.productId && (
                         <ProPriceEstimate productId={cta.productId} billing={billing} />
                       )}
@@ -783,21 +772,37 @@ export function PricingSection({
                 {/* CTA above the features, bottom-aligned so a link CTA without
                     the consent line still lines up with checkout buttons. */}
                 <div className="flex flex-col justify-end">
-                  <TierCta
-                    cta={cta}
-                    highlighted={!!tier.highlighted}
-                    loadingProductId={loadingProductId}
-                    rateLimited={rateLimited}
-                    onCheckout={productId => handleCheckout(productId, `${tier.name} · ${reviewPrice} USD`)}
-                  />
-                  {showWeChatPass && cta.type === 'checkout' && (() => {
+                  {proPlan === 'pro_annual' || (proPlan === 'pro_monthly' && billing === 'monthly') ? (
+                    <p role="status" className="rounded-md border border-wm-green/40 bg-wm-green/10 py-2.5 text-center text-sm font-medium text-wm-green">
+                      {proPlan === 'pro_annual'
+                        ? t('pricing.currentPlanProAnnual', { defaultValue: 'Current plan · Pro Annual' })
+                        : t('pricing.currentPlanProMonthly', { defaultValue: 'Current plan · Pro Monthly' })}
+                    </p>
+                  ) : proPlan === 'pending' && userId ? (
+                    <button type="button" className={`rounded-md py-2.5 text-sm font-medium ${SECONDARY_CTA_CLASS}`}
+                      onClick={() => reopenAnnualSwitchStatus(userId)}>
+                      {t('pricing.checkStatus', { defaultValue: 'Check status' })}
+                    </button>
+                  ) : (
+                    <TierCta
+                      cta={proPlan === 'pro_monthly' && cta.type === 'checkout' && billing === 'annual'
+                        ? { ...cta, label: t('pricing.switchToAnnual', { defaultValue: 'Switch to Annual' }) } : cta}
+                      highlighted={!!tier.highlighted}
+                      loadingProductId={loadingProductId}
+                      rateLimited={rateLimited || plan === 'pending'}
+                      onCheckout={productId => proPlan === 'pro_monthly'
+                        ? onCheckout(productId, undefined, userId)
+                        : onCheckout(productId, `${tier.name} · ${reviewPrice} USD`)}
+                    />
+                  )}
+                  {!proPlan && plan !== 'pending' && showWeChatPass && cta.type === 'checkout' && (() => {
                     const passProductId = weChatPassProductId(tierKey(tier));
                     return passProductId ? (
                       <WeChatPassCta
                         productId={passProductId}
                         loadingProductId={loadingProductId}
                         rateLimited={rateLimited}
-                        onCheckout={handleCheckout}
+                        onCheckout={onCheckout}
                       />
                     ) : null;
                   })()}
@@ -877,8 +882,8 @@ export function PricingSection({
                   cta={cta}
                   highlighted={!!bandTier.highlighted}
                   loadingProductId={loadingProductId}
-                  rateLimited={rateLimited}
-                  onCheckout={handleCheckout}
+                  rateLimited={rateLimited || plan === 'pending'}
+                  onCheckout={onCheckout}
                 />
               </div>
             </div>

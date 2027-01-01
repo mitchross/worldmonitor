@@ -14,10 +14,12 @@ import {
 import { t } from './i18n';
 import {
   ensureClerk,
+  startCheckout,
   showCheckoutErrorToast,
   trackProAuthUnavailable,
   tryResumeCheckoutFromUrl,
 } from './services/checkout';
+import { withVisitContext } from './services/checkout-intent-url';
 import { signupIntentProps } from '../../shared/clerk-signup-intent';
 import { scheduleClerkLoad, setAuthReturnUrls, SITE_DATA_BLOCKED_MESSAGE, SiteDataBlockedError, subscribeClerkLoaded } from './services/clerk';
 import { startClerkUserStateSync, type ClerkUserState } from './services/clerk-user-state';
@@ -25,6 +27,7 @@ import { ensureProUserRecord } from './services/ensure-user';
 import { hasLiveClientSession } from './services/clerk-session';
 import { createTimeoutSignal, isTimeoutOrAbortError } from './services/timeout-signal';
 import { PricingSection } from './components/PricingSection';
+import { annualSwitchState, recordProPlan } from './services/annual-switch-state';
 import copyStats from './generated/copy-stats.json';
 import depthProofStats from './generated/depth-stats.json';
 import { WhatsNew } from './components/WhatsNew';
@@ -38,6 +41,13 @@ import {
 } from './assets/dashboard-screenshot';
 import { ensureTurnstileScript } from './turnstile';
 import { VoiceCards } from './components/Voices';
+import { ProHeroPreview } from './components/ProHeroPreview';
+// The ?review= page replaces the whole view; if its chunk fails, offer the plan grid.
+const CheckoutReview = lazy(() => import('./components/CheckoutReview').catch(() => ({
+  default: () => <main className="p-12 text-center">
+    <a className="text-wm-green underline" href={withVisitContext('/pro#pricing', window.location.search)}>{t('pricing.review.compare')}</a>
+  </main>,
+})));
 // Below the fold: loaded on demand so the published-pulse JSON, the live
 // feed client and the plan table stay out of the initial /pro chunk.
 const LiveBriefCard = lazy(() => import('./components/LiveBriefCard').then((m) => ({ default: m.LiveBriefCard })));
@@ -107,7 +117,7 @@ export function renderTurnstileWidgets(): number {
 /**
  * The single entry point for this page's inbound referral code. Every
  * consumer goes through it — the dashboard CTAs via appendRefToUrl and
- * PricingSection, which hands the value to startCheckout and from there to
+ * beginCheckout, which hands the value to startCheckout and from there to
  * Dodo as `affonso_referral`.
  *
  * Internal source tags are rejected here rather than at each consumer: an
@@ -253,8 +263,8 @@ function useClerkUser(): ClerkUserState {
 type ProEntitlementState = { isPro: boolean; isChecked: boolean };
 const ProEntitlementContext = createContext<ProEntitlementState>({ isPro: false, isChecked: false });
 
-function ProEntitlementProvider({ children }: { children: ReactNode }): ReactElement {
-  const { user, signedIn } = useClerkUser();
+export function ProEntitlementProvider({ children, auth }: { children: ReactNode; auth: ClerkUserState }): ReactElement {
+  const { user, signedIn } = auth;
   const userId = user?.id ?? null;
   const [state, setState] = useState<ProEntitlementState>({ isPro: false, isChecked: false });
 
@@ -275,7 +285,10 @@ function ProEntitlementProvider({ children }: { children: ReactNode }): ReactEle
       setState({ isPro: false, isChecked: false });
       return;
     }
+    // Clear the prior signed-in user's entitlement immediately on account switch.
+    setState({ isPro: false, isChecked: false });
     let cancelled = false;
+    const initialPlan = annualSwitchState(userId);
     (async () => {
       try {
         const clerk = await ensureClerk();
@@ -301,14 +314,17 @@ function ProEntitlementProvider({ children }: { children: ReactNode }): ReactEle
           if (!cancelled) setState({ isPro: false, isChecked: true });
           return;
         }
+        if (cancelled || clerk.user?.id !== userId) return;
         const apiBase = resolveProApiBase();
-        const fallbackUrl = resolveProEndpointFallbackUrl(apiBase, '/me/entitlement');
+        const path = initialPlan === 'pro_annual' || initialPlan === 'pending'
+          ? '/me/entitlement?verify=annual' : '/me/entitlement';
+        const fallbackUrl = resolveProEndpointFallbackUrl(apiBase, path);
         const fetchEntitlement = (url: string): Promise<Response> => fetch(url, {
           headers: { Authorization: `Bearer ${token}` },
           signal: createTimeoutSignal(8_000),
         });
         const resp = await fetchWithProFailover(
-          `${apiBase}/me/entitlement`,
+          `${apiBase}${path}`,
           fallbackUrl,
           fetchEntitlement,
         );
@@ -316,8 +332,11 @@ function ProEntitlementProvider({ children }: { children: ReactNode }): ReactEle
           if (!cancelled) setState({ isPro: false, isChecked: true });
           return;
         }
-        const data = await resp.json() as { isPro?: boolean };
-        if (!cancelled) setState({ isPro: data.isPro === true, isChecked: true });
+        const data = await resp.json() as { isPro?: boolean; planKey?: unknown };
+        if (cancelled || clerk.user?.id !== userId) return;
+        // A late page-load response must not undo a confirmed switch.
+        if (annualSwitchState(userId) === initialPlan) recordProPlan(userId, data);
+        setState({ isPro: data.isPro === true, isChecked: true });
       } catch (err) {
         console.error('[auth] Failed to check pro entitlement:', err);
         // WORLDMONITOR-10F: 8s createTimeoutSignal / page teardown aborts are
@@ -340,7 +359,7 @@ function ProEntitlementProvider({ children }: { children: ReactNode }): ReactEle
   return <ProEntitlementContext.Provider value={state}>{children}</ProEntitlementContext.Provider>;
 }
 
-function useProEntitlement(): ProEntitlementState {
+export function useProEntitlement(): ProEntitlementState {
   return useContext(ProEntitlementContext);
 }
 
@@ -449,75 +468,6 @@ const Navbar = () => {
 };
 
 /* ─── 1. Hero — Less noise, more signal ─── */
-const ProHeroPreview = () => (
-  <div className="mt-10 sm:mt-12 max-w-4xl mx-auto rounded-xl border border-wm-border bg-wm-card overflow-hidden text-left">
-    <div className="h-10 px-4 border-b border-wm-border bg-wm-bg flex items-center justify-between gap-3 font-mono text-xs text-wm-muted">
-      <span className="inline-flex items-center gap-2 min-w-0">
-        <span className="w-2 h-2 rounded-full bg-wm-green shrink-0" aria-hidden="true" />
-        <span className="truncate text-wm-text">World Monitor · {t('nav.pro')}</span>
-      </span>
-      <span className="hidden sm:block shrink-0 tabular-nums">
-        {depthProofStats.providers.toLocaleString('en-US')} {t('welcome.depth.s3l')} · {depthProofStats.mcpTools} {t('welcome.depth.s12l')}
-      </span>
-    </div>
-    <div className="grid md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-wm-border">
-      <div className="p-5 sm:p-6 min-w-0">
-        <div className="flex items-center justify-between gap-2 font-mono text-xs text-wm-muted mb-3">
-          <span className="truncate">{t('pillars.askIt')}</span>
-          <span className="shrink-0">{t('proShowcase.oneKey')}</span>
-        </div>
-        <div className="rounded-lg bg-wm-raised border border-wm-border px-3.5 py-2.5 text-sm text-wm-text leading-snug">
-          {t('welcome.agents.termQuery')}
-        </div>
-        <div className="mt-4 space-y-2.5 text-xs font-mono">
-          <div className="flex items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-2 text-wm-text min-w-0 truncate">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#febc2e] shrink-0" aria-hidden="true" />
-              <span className="truncate tabular-nums">{depthProofStats.chokepoints} · {t('welcome.live.cardChokepoints')}</span>
-            </span>
-            <span className="text-wm-muted shrink-0">AISStream · UCDP</span>
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-2 text-wm-text min-w-0 truncate">
-              <span className="w-1.5 h-1.5 rounded-full bg-wm-green shrink-0" aria-hidden="true" />
-              <span className="truncate">{t('welcome.live.cardMarkets')}</span>
-            </span>
-            <span className="text-wm-muted shrink-0">Finnhub · FRED</span>
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-2 text-wm-text min-w-0 truncate">
-              <span className="w-1.5 h-1.5 rounded-full bg-wm-muted shrink-0" aria-hidden="true" />
-              <span className="truncate tabular-nums">{depthProofStats.hotspots} · {t('welcome.depth.s10l')}</span>
-            </span>
-            <span className="text-wm-muted shrink-0">GDELT · OpenSky</span>
-          </div>
-        </div>
-      </div>
-      <div className="divide-y divide-wm-border min-w-0">
-        <div className="p-5 sm:p-6">
-          <div className="flex items-center justify-between gap-2 font-mono text-xs text-wm-muted mb-2.5">
-            <span className="truncate">{t('pillars.subscribeIt')}</span>
-            <span className="shrink-0">AES-256</span>
-          </div>
-          <div className="text-sm text-wm-text leading-snug">
-            {t('deliveryDesk.channels')}
-          </div>
-        </div>
-        <div className="p-5 sm:p-6">
-          <div className="flex items-center justify-between gap-2 font-mono text-xs text-wm-muted mb-2.5">
-            <span className="truncate">{t('pillars.buildOnIt')}</span>
-            <span className="shrink-0 tabular-nums">{depthProofStats.mcpTools} {t('welcome.depth.s12l')}</span>
-          </div>
-          <div className="font-mono text-xs space-y-1.5 text-wm-muted">
-            <div className="truncate"><span className="text-wm-green" aria-hidden="true">●</span> get_chokepoint_status</div>
-            <div className="truncate"><span className="text-wm-green" aria-hidden="true">●</span> get_country_risk</div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-);
-
 const Hero = ({ srLead }: { srLead?: string }) => {
   const { user, isLoaded, signedIn } = useClerkUser();
   const { isPro, isChecked } = useProEntitlement();
@@ -1330,6 +1280,40 @@ export const ProHomeShell = ({ heroSrLead, footer, children }: {
 );
 
 export default function App() {
+  // The sign-in return consumes its URL before a buyer can retry checkout.
+  const [checkoutAttribution] = useState(() =>
+    parseMissionPreviewAttributionFromSearch(window.location.search) ?? undefined);
+  function beginCheckout(productId: string, review?: string, switchUserId?: string) {
+    void startCheckout(productId, {
+      switchUserId,
+      review,
+      referralCode: getRefCode(),
+      attributionSource: getMcpAttributionSource(),
+      checkoutAttribution,
+      desktopHandoff: parseDesktopCheckoutHandoff(window.location.search) ?? undefined,
+    });
+  }
+
+  // Shared reviews are display-only, even if a URL also contains a checkout intent.
+  if (new URLSearchParams(window.location.search).has('review')) {
+    return <ReviewPage onCheckout={beginCheckout} />;
+  }
+  return <MarketingPage onCheckout={beginCheckout} />;
+}
+
+function ReviewPage({ onCheckout }: { onCheckout: (productId: string, review?: string, switchUserId?: string) => void }) {
+  const auth = useClerkUser();
+  return (
+    <ProEntitlementProvider auth={auth}>
+      <Suspense fallback={<main aria-busy="true" className="p-12 text-center">{t('pricing.opening')}</main>}>
+        <CheckoutReview onCheckout={onCheckout} userId={auth.user?.id} />
+      </Suspense>
+    </ProEntitlementProvider>
+  );
+}
+
+function MarketingPage({ onCheckout }: { onCheckout: (productId: string, review?: string, switchUserId?: string) => void }) {
+  const auth = useClerkUser();
   const [page, setPage] = useState(() => window.location.hash.startsWith('#enterprise') ? 'enterprise' : 'home');
   // Section to scroll to once the home view has rendered after leaving the
   // Enterprise view; its sections do not exist until then.
@@ -1410,7 +1394,7 @@ export default function App() {
   if (page === 'enterprise') return <EnterprisePage />;
 
   return (
-    <ProEntitlementProvider>
+    <ProEntitlementProvider auth={auth}>
       <ProHomeShell footer={<Footer />}>
         <SourceMarquee />
         <Pillars />
@@ -1421,12 +1405,7 @@ export default function App() {
         <AudiencePersonas />
         <LivePreview />
         <WhatsNew />
-        <PricingSection
-          refCode={getRefCode()}
-          attributionSource={getMcpAttributionSource()}
-          checkoutAttribution={parseMissionPreviewAttributionFromSearch(window.location.search) ?? undefined}
-          desktopHandoff={parseDesktopCheckoutHandoff(window.location.search) ?? undefined}
-        />
+        <PricingSection onCheckout={onCheckout} userId={auth.signedIn ? auth.user?.id : undefined} />
         <LazySectionBoundary><Suspense fallback={null}><PlanComparisonTable /></Suspense></LazySectionBoundary>
         <ApiSection />
         <EnterpriseShowcase />

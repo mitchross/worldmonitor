@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
 import { internal } from "../_generated/api";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
-import { adminNewSubscriptionHtml } from "../payments/subscriptionEmails";
+import { adminNewSubscriptionHtml, formatMoney } from "../payments/subscriptionEmails";
 
 // The admin alerts must report what the customer was charged. Shapes below are
 // the ones production stored for Black Friday 2026: the subscription events
@@ -116,7 +116,7 @@ const row = (label: string, value: string) =>
   new RegExp(`${label}:</td><td[^>]*>${value.replace(/[$.()]/g, "\\$&")}`);
 
 describe("admin new-subscription alert: the amount actually charged", () => {
-  test("a discounted purchase reports the $144 charge, the code and the list renewal", async () => {
+  test("a discounted purchase reports the $144 charge, the code and the original provider renewal", async () => {
     const sends = mockResend();
     const t = convexTest(schema, modules);
     await seedPlans(t, "user_bf_new");
@@ -130,8 +130,8 @@ describe("admin new-subscription alert: the amount actually charged", () => {
     expect(emails).toHaveLength(1);
     const html = emails[0]!.html;
     expect(html).toMatch(row("Amount Paid", "$144.00 USD"));
-    expect(html).toMatch(row("List Price", "$359.99 USD"));
-    expect(html).toMatch(row("Saved", "$215.99 USD (60% off)"));
+    expect(html).toMatch(row("List Price", "$239.00 USD"));
+    expect(html).toMatch(row("Saved", "$95.00 USD (40% off)"));
     expect(html).toMatch(row("Discount", "dsc_test_blackfriday"));
     expect(html).toMatch(row("Renews At", "$359.99 USD (pre-tax)"));
     expect(html).not.toMatch(row("Amount Paid", "$359.99"));
@@ -191,6 +191,17 @@ describe("admin new-subscription alert: the amount actually charged", () => {
   });
 });
 
+test.each([
+  [23900, "USD", "$239.00 USD"],
+  [18854, "gbp", "£188.54 GBP"],
+  [35000, "JPY", "¥35000 JPY"],
+  [330000, "KRW", "330000 KRW"],
+  [6123000, "VND", "6123000 VND"],
+  [215000, "clp", "215000 CLP"],
+])("formatMoney(%i, %s) is %s", (amount, currency, expected) => {
+  expect(formatMoney(amount, currency)).toBe(expected);
+});
+
 describe("adminNewSubscriptionHtml: tax and currency", () => {
   const base = { userEmail: "buyer@example.com", planKey: "pro_annual", userId: "user_x" };
 
@@ -202,7 +213,7 @@ describe("adminNewSubscriptionHtml: tax and currency", () => {
       charge: { amount: 17280, currency: "USD", tax: 2880, discountId: "dsc_x" },
     });
     expect(html).toMatch(row("Amount Paid", "$172.80 USD (incl. $28.80 USD tax)"));
-    expect(html).toMatch(row("Saved", "$215.99 USD (60% off)"));
+    expect(html).toMatch(row("Saved", "$95.00 USD (40% off)"));
   });
 
   test("a USD charge on a subscription billed in another currency prices the list rows in USD", () => {
@@ -212,8 +223,8 @@ describe("adminNewSubscriptionHtml: tax and currency", () => {
       currency: "GBP",
       charge: { amount: 14400, currency: "USD", tax: 0, discountId: "dsc_x" },
     });
-    expect(html).toMatch(row("List Price", "$359.99 USD"));
-    expect(html).toMatch(row("Saved", "$215.99 USD (60% off)"));
+    expect(html).toMatch(row("List Price", "$239.00 USD"));
+    expect(html).toMatch(row("Saved", "$95.00 USD (40% off)"));
     expect(html).toMatch(row("Renews At", "£274.82 GBP (pre-tax)"));
   });
 

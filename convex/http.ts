@@ -1202,7 +1202,7 @@ http.route({
     const unauthorized = await authorizeTenantRelay(request, ["delivery"]);
     if (unauthorized) return unauthorized;
 
-    const body = await parseJsonObjectBody<{ userId?: string; channelType?: string }>(request);
+    const body = await parseJsonObjectBody<{ userId?: string; channelType?: string; channelId?: unknown; linkedAt?: unknown }>(request);
     if (!body) {
       return new Response(JSON.stringify({ error: "INVALID_JSON" }), {
         status: 400,
@@ -1220,9 +1220,17 @@ http.route({
       });
     }
 
+    const { channelId, linkedAt } = body;
+    if ((channelId !== undefined && typeof channelId !== "string")
+      || (linkedAt !== undefined && typeof linkedAt !== "number")) {
+      return Response.json({ error: "INVALID_LINK" }, { status: 400 });
+    }
+
     await ctx.runMutation((internal as any).notificationChannels.deactivateChannelForUser, {
       userId: body.userId,
       channelType: body.channelType,
+      channelId,
+      linkedAt,
     });
 
     return new Response(JSON.stringify({ ok: true }), {
@@ -2922,7 +2930,7 @@ async function planChangeRelayResponse(label: string, run: () => Promise<unknown
     if (code && PRO_BUSINESS_UPGRADE_REFUSALS.has(code)) {
       return Response.json({ error: code }, { status: 409 });
     }
-    if (code === "DODO_PLAN_CHANGE_ERROR") {
+    if (code === "DODO_PLAN_CHANGE_ERROR" || code === "DODO_PLAN_CHANGE_NOT_APPLIED") {
       return Response.json({ error: code }, { status: 502 });
     }
     console.error(`[${label}] Operation failed`, err);

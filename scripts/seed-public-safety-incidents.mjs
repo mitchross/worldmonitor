@@ -4,9 +4,13 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { register } from 'tsx/esm/api';
 import { getRedisCredentials, loadEnvFile, publishFencedPair, redisCommand, runSeed, withRetry } from './_seed-utils.mjs';
+import { GZIP_PAYLOAD_PREFIX, encodeGzipPayload, parseStoredSeedJson } from './_seed-payload-codec.mjs';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
-import { franceConsensus, runFranceShadow as runShadow, shadowTrial } from './lib/france-jev-shadow.mjs';
-import { frenchLocality, qualifySiteDepartment, stripNearbyCities } from './shared/france-localities.mjs';
+import { LOCAL_BY_SOURCE } from './shared/us-local-feeds.js';
+import { isUsMedia, isUsSource, NWS, USGS, usIncidentSources } from './shared/us-public-safety-sources.js';
+import { usLocality, nwsLocation } from './shared/us-incident-evidence.mjs';
+import { incidentConsensus, runFranceShadow as runShadow, shadowTrial } from './lib/france-jev-shadow.mjs';
+import { citedSites, frenchLocality, mentionsCommune, qualifySiteDepartment, stripNearbyCities } from './shared/france-localities.mjs';
 
 register();
 const { buildMultiAreaLocation, geolocateReport, redactPersonalAddress, stripWireDateline } = await import('../server/worldmonitor/incidents/geolocate.ts');
@@ -25,12 +29,14 @@ const HSCAN_COUNT = 500;
 const MAX_HSCAN_PAGES = 100;
 const MAX_BUCKET_FIELDS = 10_000;
 const MAX_BUCKET_BYTES = 8 * 1024 * 1024;
-const OFFICIAL = new Set(['CERT-FR', 'EU Civil Protection']);
+const OFFICIAL = new Set(['CERT-FR', 'EU Civil Protection', USGS]);
 const ACCEPTED_RETAINED_FROM = new Set(['scheduled-ingestion', 'beyond-feed-cap']);
 const { canonicalIncidentUrl: canonical } = await import('../shared/incident-url.ts');
 
 function hashReportSnapshot(snapshot) {
-  return createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+  // Polling the same active warning again does not revise its evidence.
+  const evidence = snapshot.source === NWS ? { ...snapshot, ingestedAt: undefined } : snapshot;
+  return createHash('sha256').update(JSON.stringify(evidence)).digest('hex');
 }
 
 function buildRevokedSet(revoked) {
@@ -139,7 +145,13 @@ async function readBucket(read, key, latest) {
 
 function eligibleReports(latest, sources, revoked, now) {
   const reports = [];
+  const enabled = new Set(usIncidentSources().map(s => s.sourceId));
   for (const row of latest.values()) {
+    if (isUsSource(row.sourceId) && !enabled.has(row.sourceId)) continue;
+    const media = isUsMedia(row.sourceId);
+    const site = media && usLocality(row.title, row.sourceId);
+    if (media && !site) continue;
+    if (row.sourceId === USGS && row.eventLocation?.countryCode !== 'US') continue;
     const rights = row.rights;
     // A failed next run must not leave a report in Redis beyond its rights window.
     if (!sources.has(row.sourceId) || rights?.commercialRedistribution !== true || !Number.isInteger(rights.retentionDays)
@@ -154,18 +166,31 @@ function eligibleReports(latest, sources, revoked, now) {
     if (revoked.has(row.canonicalUrl) || revoked.has(canonicalUrl)) continue;
     const summary = rights.snippetAllowed === true && Number.isInteger(rights.maxSnippetChars) && rights.maxSnippetChars > 0
       ? (row.permittedSnippet ?? '').slice(0, Math.min(320, rights.maxSnippetChars)) : '';
-    const authority = OFFICIAL.has(row.sourceId) ? 'official' : 'local_media';
+    const local = LOCAL_BY_SOURCE.get(row.sourceId);
+    if (local && new URL(row.canonicalUrl).hostname !== local.host) continue;
+    const authority = (OFFICIAL.has(row.sourceId) || local?.agency) ? 'official' : 'local_media';
     const expiresAt = Number.isFinite(row.expiresAt)
       ? row.expiresAt
       : authority === 'local_media'
         ? row.sourcePublishedAt + LOCAL_MEDIA_EXPIRY_MS
         : null;
+    // Keep CBS and state agency reports pinned to their own article/notice key so
+    // official notices never collapse into local-media syndication. Local media
+    // outlets cluster in IncidentTracker with same-city, subject, and reprint guards.
+    const isolatedUsKey = (media && (!local || local.agency)) ? row.reportId : null;
     reports.push({
       reportId: row.reportId, source: row.sourceId, language: row.language,
       authority,
       title: row.title, summary, url: row.canonicalUrl,
       publishedAt: row.sourcePublishedAt, ingestedAt: row.ingestedAt,
-      expiresAt,
+      expiresAt: row.sourceId === USGS ? row.sourcePublishedAt + DAY : expiresAt,
+      ...(row.sourceId === USGS ? {
+        occurredAt: row.sourcePublishedAt,
+        providerGeometry: { ...row.eventLocation, provenance: 'official_notice' },
+        externalEventKey: canonicalUrl,
+      } : {}),
+      ...(isolatedUsKey ? { externalEventKey: isolatedUsKey } : {}),
+      ...(local ? { incidentSiteLabel: site.label } : {}),
       // geographicScope describes the publisher, never the event.
     });
   }
@@ -231,6 +256,8 @@ function reconcile(serialized, previousStore, previousReconcile, now) {
 }
 
 function locateReport(report) {
+  if (report.source === NWS) return nwsLocation(report.county);
+  if (isUsMedia(report.source)) return usLocality(report.title, report.source);
   if (report.language !== 'fr') return geolocateReport(report);
   const title = stripNearbyCities(stripWireDateline(report.title).body);
   const summary = stripNearbyCities(stripWireDateline(report.summary).body);
@@ -257,6 +284,17 @@ function locateReport(report) {
       if (explicit) return { ...explicit, redactedPersonalAddress: redacted };
     }
   }
+  // Prefer an unambiguous French commune named in the headline to a city the
+  // summary merely mentions (e.g. a train destination), unless the summary puts
+  // something "à/au <city>" elsewhere and never names the headline commune.
+  const titleBase = geolocateReport({ ...report, title, summary: '' });
+  if (titleBase.precision === 'unknown' && titleBase.provenance !== 'conflicting_evidence') {
+    const titleCommune = frenchLocality(redactPersonalAddress(title).sanitized, evidence);
+    const elsewhere = titleCommune && !mentionsCommune(summary, titleCommune.label)
+      && citedSites(redactPersonalAddress(summary).sanitized).some(site =>
+        geolocateReport({ ...report, title: '', summary: site }).precision !== 'unknown' || frenchLocality(site, evidence));
+    if (titleCommune && !elsewhere) return { ...titleCommune, redactedPersonalAddress: redacted };
+  }
   const base = geolocateReport({ ...report, title, summary });
   if (base.precision !== 'unknown' || base.provenance === 'conflicting_evidence') return base;
   const commune = frenchLocality(evidence);
@@ -266,20 +304,29 @@ function locateReport(report) {
   return base;
 }
 
+function parseStoredOrRaw(raw) {
+  if (typeof raw !== 'string') return raw;
+  try {
+    return parseStoredSeedJson(raw);
+  } catch {
+    return raw;
+  }
+}
+
 export async function produceIncidents(read, now = Date.now(), onClassified = undefined, live = undefined) {
   const summary = unwrapEnvelope(await read('GET', PREFIX + ':last-run')).data;
   if (!summary?.sources?.some(source => source.status === 'ok') || !Number.isFinite(summary.finishedAt)
     || now - summary.finishedAt > 90 * 60_000) throw new Error('Missing or stale retained report run');
   const sources = new Set(summary.sources.map(source => source.sourceId));
   const rawStore = await read('GET', STORE_KEY);
-  const previousStore = unwrapEnvelope(rawStore).data;
+  const previousStore = unwrapEnvelope(parseStoredOrRaw(rawStore)).data;
   if (rawStore !== null && (previousStore?.version !== 1 || !Array.isArray(previousStore.incidents))) {
     throw new Error('Invalid previous incident store');
   }
   const rawReconcile = await read('GET', RECONCILE_STATE_KEY);
   let previousReconcile = null;
   if (rawReconcile !== null) {
-    const parsedReconcile = unwrapEnvelope(rawReconcile).data;
+    const parsedReconcile = unwrapEnvelope(parseStoredOrRaw(rawReconcile)).data;
     if (parsedReconcile?.version !== 1
       || !parsedReconcile.reportToIncident || typeof parsedReconcile.reportToIncident !== 'object'
       || !parsedReconcile.reportHashes || typeof parsedReconcile.reportHashes !== 'object') {
@@ -299,31 +346,54 @@ export async function produceIncidents(read, now = Date.now(), onClassified = un
     };
   }
   const latest = new Map();
+  // Read the same buckets the completed run wrote, including during rollback.
+  const hasUS = [...sources].some(isUsSource);
   // Seven rolling days intersect eight UTC dates. Scan one hash at a time via
   // bounded HSCAN pages so each REST response stays within Upstash's response cap.
   for (let offset = DAYS; offset >= 0; offset--) {
     const day = new Date(now - offset * DAY).toISOString().slice(0, 10);
     await readBucket(read, PREFIX + ':day:' + day, latest);
+    if (hasUS) await readBucket(read, PREFIX + ':day:us:' + day, latest);
   }
   if (latest.size === 0 && (summary.storedCount > 0 || summary.updatedCorrectionCount > 0)) {
     throw new Error('Retained report run wrote rows but all day hashes are empty');
   }
   const revoked = await read('SMEMBERS', REVOKED_URLS);
   if (!Array.isArray(revoked)) throw new Error('Invalid revocation set');
-  let reports = eligibleReports(latest, sources, buildRevokedSet(revoked), now);
-  let consensus;
+  const blocked = buildRevokedSet(revoked);
+  let reports = eligibleReports(latest, sources, blocked, now);
+  if (usIncidentSources().some(s => s.sourceId === NWS)) {
+    const snapshot = summary.sources.find(s => s.sourceId === NWS && s.status === 'ok');
+    for (const { url, county, event, sent, expires } of snapshot?.notices ?? []) {
+      const location = nwsLocation(county);
+      if (!location || expires <= now || blocked.has(url) || blocked.has(canonical(url))) continue;
+      reports.push({
+        reportId: 'nws:' + createHash('sha256').update(url).digest('hex').slice(0, 24),
+        source: NWS, authority: 'official', language: 'en', county, summary: '',
+        title: 'Weather warning: ' + event + ' in ' + location.label + ', ' + location.adminCodes.admin1,
+        url, externalEventKey: url, publishedAt: sent, ingestedAt: snapshot.observedAt, expiresAt: expires,
+      });
+    }
+  }
+  const batches = [];
   if (live?.apiKey) {
-    consensus = await franceConsensus({
-      ...live, reports, previous: previousReconcile?.franceConsensusV1, locate: locateReport,
-      redact: redactPersonalAddress,
-      loadRevocations: live.loadRevocations ?? (() => loadRevocations(read)),
-    });
+    const markets = [];
+    if (live.france !== false) markets.push(['FR', 'franceConsensusV1']);
+    if (live.us) markets.push(['US', 'usConsensusV1']);
+    await Promise.all(markets.map(async ([country, key]) => {
+      const consensus = await incidentConsensus({
+        ...live, country, reports, previous: previousReconcile?.[key], locate: locateReport,
+        redact: redactPersonalAddress,
+        loadRevocations: live.loadRevocations ?? (() => loadRevocations(read)),
+      });
+      batches.push({ country, key, consensus });
+    }));
     const isRevoked = await loadRevocations(read);
     reports = reports.filter(r => !isRevoked(r.url));
   }
-  const tracker = new IncidentTracker(locateReport, consensus?.decisions);
+  const tracker = new IncidentTracker(locateReport, new Map(batches.flatMap(b => [...b.consensus.decisions])));
   const results = tracker.ingestBatch(reports);
-  if (consensus) {
+  for (const { country, consensus } of batches) {
     let addedByClassifier = 0;
     let removedByClassifier = 0;
     for (const [index, report] of reports.entries()) {
@@ -333,11 +403,11 @@ export async function produceIncidents(read, now = Date.now(), onClassified = un
       if (before && !after) removedByClassifier++;
       if (!before && after) addedByClassifier++;
     }
-    console.log('[incidents] France consensus', JSON.stringify({ ...consensus.stats, addedByClassifier, removedByClassifier }));
+    console.log(country === 'FR' ? '[incidents] France consensus' : '[incidents] US consensus', JSON.stringify({ ...consensus.stats, addedByClassifier, removedByClassifier }));
   }
   tracker.applyExpiry(now);
   const result = reconcile(tracker.serialize(), previousStore, previousReconcile, now);
-  if (consensus) result.reconcileState.franceConsensusV1 = consensus.cache;
+  for (const { key, consensus } of batches) result.reconcileState[key] = consensus.cache;
   // Keep only the newest eligible evidence per source. A later revocation
   // invalidates its freshness until the next rebuild selects a replacement.
   const newest = new Map();
@@ -348,12 +418,26 @@ export async function produceIncidents(read, now = Date.now(), onClassified = un
     }
   }
   result.store.contentBySource = Object.fromEntries(newest);
+  if (summary.usStates) {
+    const states = structuredClone(summary.usStates);
+    for (const stats of Object.values(states)) stats.incidents = 0;
+    for (const record of result.store.incidents) {
+      if (record.tombstone || !record.sources.some(src => LOCAL_BY_SOURCE.has(src.source))) continue;
+      const stats = states[record.location.adminCodes?.admin1];
+      if (stats) stats.incidents++;
+    }
+    console.log('[incidents] US local coverage', JSON.stringify(states));
+  }
   onClassified?.(reports, results);
   return result;
 }
 
 export async function publishIncidentSnapshot(result, context) {
-  await publishFencedPair(context, RECONCILE_STATE_KEY, JSON.stringify(result.reconcileState));
+  const reconcileJson = JSON.stringify(result.reconcileState);
+  const reconcilePayload = typeof context.payload === 'string' && context.payload.startsWith(GZIP_PAYLOAD_PREFIX)
+    ? encodeGzipPayload(reconcileJson)
+    : reconcileJson;
+  await publishFencedPair(context, RECONCILE_STATE_KEY, reconcilePayload);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -371,17 +455,21 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   // Keep inputs outside the published store, reconcile state and seed metadata.
   let shadowBatch;
-  const live = process.env.FRANCE_INCIDENT_CONSENSUS === '1' ? {
+  const france = process.env.FRANCE_INCIDENT_CONSENSUS === '1';
+  const us = process.env.US_INCIDENT_CONSENSUS === '1' && usIncidentSources().some(s => isUsMedia(s.sourceId));
+  const live = france || us ? {
+    france, us,
     apiKey,
     // Optional per-batch refreshes cannot spend the publication reader's retry budget.
     loadRevocations: timeoutMs => loadRevocations(async (...args) =>
       (await redisCommand(url, token, args, { timeoutMs })).result),
   } : undefined;
-  if (live && !apiKey) console.warn('[incidents] France consensus missing credentials, using rules');
-  const capture = !live && trial && apiKey && Date.now() >= trial.start && Date.now() < trial.end
+  if (live && !apiKey) console.warn('[incidents] Live consensus missing credentials, using rules');
+  const capture = !france && trial && apiKey && Date.now() >= trial.start && Date.now() < trial.end
     ? (reports, results) => { shadowBatch = { reports, results }; } : undefined;
   await runSeed('incidents', 'public-safety', STORE_KEY, () => produceIncidents(read, Date.now(), capture, live), {
     ttlSeconds: TTL_SECONDS, maxStaleMin: 90, extendTtlOnFailure: false,
+    compressPayload: true,
     sourceVersion: 'public-safety-v1', schemaVersion: 1,
     publishTransform: result => result.store,
     validateFn: store => store.version === 1 && Array.isArray(store.incidents),
