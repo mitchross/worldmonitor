@@ -23,7 +23,7 @@ const { readFileSync } = require('fs');
 const { execFile } = require('child_process');
 const crypto = require('crypto');
 const { isIP } = require('node:net');
-const { MIMEType } = require('node:util');
+const { MIMEType, promisify } = require('node:util');
 const { Worker } = require('node:worker_threads');
 const v8 = require('v8');
 const { WebSocketServer, WebSocket } = require('ws');
@@ -197,6 +197,7 @@ const {
   countUsniVesselsInBounds,
   appendVesselHistory,
   VESSEL_HISTORY_KEY,
+  VESSEL_HISTORY_MIN_GAP_MS,
   VESSEL_HISTORY_TTL_SECONDS,
 } = require('./shared/theater-posture.js');
 const { readTransitWindow } = require('../shared/chokepoint-transit-window.js');
@@ -1613,6 +1614,15 @@ const telegramState = {
 // its own first poll. The TTL bounds how old a restored feed can be.
 const TELEGRAM_ITEMS_SNAPSHOT_KEY = 'intelligence:telegram-feed:items:v1';
 const TELEGRAM_ITEMS_SNAPSHOT_TTL_SECONDS = 1800;
+// Enable only after every shared, standby and rollback image can read both
+// formats. Before reverting to older readers, disable everywhere and confirm
+// a plain rewrite. Unlike seed payloads, upstashSet JSON-wraps the gz64 string.
+const TELEGRAM_SNAPSHOT_GZIP = process.env.TELEGRAM_SNAPSHOT_GZIP === 'true';
+const TELEGRAM_SNAPSHOT_PREFIX = 'gz64:';
+const TELEGRAM_SNAPSHOT_MAX_JSON = 1024 * 1024;
+const TELEGRAM_SNAPSHOT_MAX_GZIP = 384 * 1024;
+const gzipTelegramSnapshot = promisify(zlib.gzip);
+const gunzipTelegramSnapshot = promisify(zlib.gunzip);
 
 const TELEGRAM_RESOLVE_CACHE_TTL_MS = 60 * 60 * 1000;
 const TELEGRAM_CHANNEL_CACHE_TTL_MS = 30_000;
@@ -2591,10 +2601,10 @@ async function pollTelegramOnce() {
 
   if (channelsPolled > 0) {
     const rc = telegramState.items.length;
-    upstashSet(TELEGRAM_ITEMS_SNAPSHOT_KEY, {
+    saveTelegramSnapshot({
       savedAt: new Date(telegramState.lastPollAt).toISOString(),
       items: telegramState.items,
-    }, TELEGRAM_ITEMS_SNAPSHOT_TTL_SECONDS).catch(() => {});
+    });
     // Data key TTL must outlive maxStaleMin (10 min = 600s) by enough
     // buffer so health sees hasData=true + stale seed-meta → STALE_SEED.
     // If both keys expire together, health jumps straight to EMPTY and
@@ -2633,13 +2643,54 @@ function guardedTelegramPoll() {
     });
 }
 
+async function encodeTelegramSnapshot(snapshot) {
+  if (!TELEGRAM_SNAPSHOT_GZIP) return snapshot;
+  const json = JSON.stringify(snapshot);
+  const bytes = Buffer.byteLength(json);
+  // These limits apply only to compression. Larger legacy objects still work.
+  if (bytes > TELEGRAM_SNAPSHOT_MAX_JSON) return snapshot;
+  try {
+    const compressed = await gzipTelegramSnapshot(json, { level: 1, maxOutputLength: TELEGRAM_SNAPSHOT_MAX_GZIP });
+    const encoded = TELEGRAM_SNAPSHOT_PREFIX + compressed.toString('base64');
+    // Include the prefix and both JSON quotes in the stored size.
+    if (encoded.length + 2 < bytes) return encoded;
+  } catch { /* Keep the plain snapshot if gzip fails. */ }
+  return snapshot;
+}
+
+// Serialize only snapshot writes. A slow gzip or SET must neither overtake
+// another poll's snapshot nor hold up health writes or the poll scheduler.
+let telegramSnapshotWrite = Promise.resolve();
+function saveTelegramSnapshot(snapshot) {
+  if (!UPSTASH_ENABLED) return;
+  telegramSnapshotWrite = telegramSnapshotWrite.then(async () => {
+    const value = await encodeTelegramSnapshot(snapshot);
+    return upstashSet(TELEGRAM_ITEMS_SNAPSHOT_KEY, value, TELEGRAM_ITEMS_SNAPSHOT_TTL_SECONDS, { deadlineMs: 5000 });
+  }).catch(() => false).then(ok => {
+    if (!ok) logThrottled('warn', 'telegram-snapshot-write', '[Relay] Telegram snapshot write failed');
+  });
+}
+
 async function restoreTelegramSnapshot() {
-  const snapshot = await upstashGet(TELEGRAM_ITEMS_SNAPSHOT_KEY);
-  const savedAt = Date.parse(snapshot?.savedAt);
+  let snapshot = await upstashGet(TELEGRAM_ITEMS_SNAPSHOT_KEY);
+  if (typeof snapshot === 'string') {
+    if (!snapshot.startsWith(TELEGRAM_SNAPSHOT_PREFIX)) return;
+    const base64 = snapshot.slice(TELEGRAM_SNAPSHOT_PREFIX.length);
+    if (base64.length > 4 * Math.ceil(TELEGRAM_SNAPSHOT_MAX_GZIP / 3)) return;
+    const compressed = Buffer.from(base64, 'base64');
+    if (compressed.toString('base64') !== base64) return;
+    const json = await gunzipTelegramSnapshot(compressed, { maxOutputLength: TELEGRAM_SNAPSHOT_MAX_JSON });
+    snapshot = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(json));
+  }
+  if (typeof snapshot?.savedAt !== 'string') return;
+  const savedAt = Date.parse(snapshot.savedAt);
   // Keep only feed-item shapes: the topic/channel filters and the poll merge
   // read fields on every entry, and a bad one would sit there until TTL.
   const items = Array.isArray(snapshot?.items)
-    ? snapshot.items.filter(item => item && typeof item === 'object' && typeof item.id === 'string' && item.id)
+    ? snapshot.items.filter(item => typeof item?.id === 'string' && item.id
+      && typeof item.ts === 'string' && Number.isFinite(Date.parse(item.ts))
+      && (item.topic == null || typeof item.topic === 'string')
+      && (item.channel == null || typeof item.channel === 'string'))
     : [];
   if (!items.length || !Number.isFinite(savedAt)) return;
   // A poll that finished first holds fresher items; never overwrite it.
@@ -2648,13 +2699,13 @@ async function restoreTelegramSnapshot() {
   // updatedAt reports when these posts were polled. lastSuccessfulPollAt stays
   // 0: it gates the strike feed's freshness and no poll has run here yet.
   telegramState.lastPollAt = savedAt;
-  console.log(`[Relay] Telegram feed restored ${telegramState.items.length} items from snapshot saved ${snapshot.savedAt}`);
+  console.log(`[Relay] Telegram feed restored ${telegramState.items.length} items from snapshot saved ${new Date(savedAt).toISOString()}`);
 }
 
 function startTelegramPollLoop() {
   if (!TELEGRAM_ENABLED) return;
   loadTelegramChannels();
-  restoreTelegramSnapshot().catch((e) => console.warn('[Relay] Telegram snapshot restore failed:', e?.message || e));
+  restoreTelegramSnapshot().catch(() => console.warn('[Relay] Telegram snapshot restore failed'));
   if (TELEGRAM_STARTUP_DELAY_MS > 0) {
     console.log(`[Relay] Telegram connect delayed ${TELEGRAM_STARTUP_DELAY_MS}ms (waiting for old container to disconnect)`);
     setTimeout(() => {
@@ -3562,6 +3613,7 @@ async function startUkraineAlertsPollLoop() {
 // ─────────────────────────────────────────────────────────────
 const UCDP_ACCESS_TOKEN = (process.env.UCDP_ACCESS_TOKEN || process.env.UC_DP_KEY || '').trim();
 const UCDP_REDIS_KEY = 'conflict:ucdp-events:v1';
+const { publishUcdpRpc } = require('./shared/ucdp-rpc.cjs');
 const UCDP_PAGE_SIZE = 1000;
 // The trailing-window fetch (annual release by date, then every monthly
 // candidate release) is shared with scripts/seed-ucdp-events.mjs so the two
@@ -3845,7 +3897,10 @@ async function seedUcdpEvents() {
     }
 
     const payload = { events: capped, fetchedAt: Date.now(), version, candidateVersion, candidateComplete, annualFailedPages: failedPages, totalRaw: allEvents.length, filteredCount: capped.length, countryDays: summary.countryDays, partyMonths: summary.partyMonths, dailyTotals: summary.dailyTotals, window };
-    const ok = await envelopeWrite(UCDP_REDIS_KEY, payload, UCDP_TTL_SECONDS, { recordCount: capped.length, sourceVersion: 'ucdp' });
+    const groupId = crypto.randomUUID();
+    const ok = await envelopeWrite(UCDP_REDIS_KEY, payload, UCDP_TTL_SECONDS, {
+      fetchedAt: payload.fetchedAt, recordCount: capped.length, sourceVersion: 'ucdp', groupId,
+    });
     if (!ok) {
       console.warn('[UCDP] Canonical write failed, extending existing key TTLs (preserving last good data)');
       await extendUcdpTtls();
@@ -3920,6 +3975,7 @@ async function seedUcdpEvents() {
       } catch (err) {
         console.warn(`[UCDP] intel-history hook unavailable: ${err?.message || err}`);
       }
+      await publishUcdpRpc(payload, groupId, (key, value, ttl) => upstashSet(key, value, ttl, { deadlineMs: 5_000 }));
     }
     const newConflicts = capped.filter(e => e.deathsBest >= 10 && !ucdpPrevAlertedIds.has(e.id)).sort((a, b) => b.deathsBest - a.deathsBest);
     for (const e of newConflicts.slice(0, 2)) {
@@ -4532,22 +4588,11 @@ async function seedCommodityQuotes() {
     return 0;
   }
 
-  const payload = { quotes };
-  const redisKey = `market:commodities:v1:${[...COMMODITY_SYMBOLS].sort().join(',')}`;
-  // Compute once and thread through every write below so the envelopes'
-  // _seed.fetchedAt and seed-meta.fetchedAt agree for this one publish,
-  // instead of each awaited round-trip sampling Date.now() independently.
   const fetchedAt = Date.now();
-  const ok = await envelopeWrite(redisKey, payload, MARKET_SEED_TTL, { fetchedAt, recordCount: quotes.length, sourceVersion: 'market-commodities' });
-  // Also write under market:quotes:v1: key — the frontend routes commodities through
-  // listMarketQuotes RPC, which constructs this key pattern (not market:commodities:v1:)
-  const quotesKey = `market:quotes:v1:${[...COMMODITY_SYMBOLS].sort().join(',')}`;
   const quotesPayload = { quotes, finnhubSkipped: false, skipReason: '', rateLimited: false };
-  const ok2 = await envelopeWrite(quotesKey, quotesPayload, MARKET_SEED_TTL, { fetchedAt, recordCount: quotes.length, sourceVersion: 'market-commodities' });
-  // Bootstrap-friendly fixed key — frontend hydrates from /api/bootstrap without RPC
-  const ok3 = await envelopeWrite('market:commodities-bootstrap:v1', quotesPayload, MARKET_SEED_TTL, { fetchedAt, recordCount: quotes.length, sourceVersion: 'market-commodities' });
-  const ok4 = await upstashSet('seed-meta:market:commodities', { fetchedAt, recordCount: quotes.length }, 604800);
-  console.log(`[Market] Seeded ${quotes.length}/${COMMODITY_SYMBOLS.length} commodities (redis: ${ok && ok2 && ok3 && ok4 ? 'OK' : 'PARTIAL'})`);
+  const bootstrapOk = await envelopeWrite('market:commodities-bootstrap:v1', quotesPayload, MARKET_SEED_TTL, { fetchedAt, recordCount: quotes.length, sourceVersion: 'market-commodities' });
+  const metaOk = await upstashSet('seed-meta:market:commodities', { fetchedAt, recordCount: quotes.length }, 604800);
+  console.log(`[Market] Seeded ${quotes.length}/${COMMODITY_SYMBOLS.length} commodities (redis: ${bootstrapOk && metaOk ? 'OK' : 'PARTIAL'})`);
   const movingCommodities = quotes.filter(q => Math.abs(q.change ?? 0) >= 5).sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
   for (const q of movingCommodities.slice(0, 3)) {
     const pct = Math.round(q.change);
@@ -6100,6 +6145,10 @@ const observeJevShadow = jevShadow.createShadowObserver({
   record: (row) => upstashEval(JEV_SHADOW_PUSH_SCRIPT, [jevShadow.SHADOW_LOG_KEY], [JSON.stringify(row), jevShadow.SHADOW_LOG_MAX, jevShadow.SHADOW_LOG_TTL_S]),
 });
 
+// Page shadow (scripts/lib/critical-page-shadow.cjs): two decision models say
+// whether each headline should page. Recorded beside today's decision, never used.
+const pageShadow = require('./lib/critical-page-shadow.cjs').createPageShadow({ evalCommand: upstashEval });
+
 let classifyInFlight = false;
 
 // One edition is classified at a time, whether the 15-minute cycle or the
@@ -6374,6 +6423,12 @@ async function seedClassifyForVariant(variant, seenTitles) {
   const alertGateDrops = { tier4: 0, recency: 0 };
   const shadow = { asked: 0, answered: 0, agreed: 0, alertFlips: 0 };
 
+  const notNewEvent = (title) => {
+    const known = allTitles.get(title);
+    return isRunningTally(title)
+      || isLiveBlogTopicHeader(title, known?.sourceLabel || known?.source)
+      || isNonEventAlertHeadline(title, known?.link, [known?.sourceLabel, known?.source]);
+  };
   // One publish path for a fresh label and a cached one (#10976).
   // observed: the publisher families the coverage history holds for the title
   // (#10977). crossWording: the families other wordings added, checked when a
@@ -6382,11 +6437,7 @@ async function seedClassifyForVariant(variant, seenTitles) {
     // A running total ("16 killed so far this month") and a live blog's standing
     // header ("LIVE: Iran-US war") are not new events, so they never page
     // realtime subscribers. The label keeps the classifier's call.
-    const known = allTitles.get(title);
-    const notNewEvent = isRunningTally(title)
-      || isLiveBlogTopicHeader(title, known?.sourceLabel || known?.source)
-      || isNonEventAlertHeadline(title, known?.link, [known?.sourceLabel, known?.source]);
-    const level = label === 'critical' && notNewEvent ? 'high' : label;
+    const level = label === 'critical' && notNewEvent(title) ? 'high' : label;
     if (level !== label && !cached) console.log(`[Classify] not a new event, alerts as high: ${title.slice(0, 120)}`);
     const meta = allTitles.get(title) ?? {
       source: variant,
@@ -6638,6 +6689,11 @@ async function seedClassifyForVariant(variant, seenTitles) {
 
     if (!Array.isArray(llmResult)) continue;
     // Last, and read-only: the cache and alert attempts have already run.
+    // A feed in another language never alerts, so it has no page decision.
+    try {
+      pageShadow.observe(variant, labelled.filter(({ title }) => !allTitles.get(title)?.otherLanguage)
+        .map(({ title, level }) => ({ title, source: allTitles.get(title)?.source, llm: level, guarded: notNewEvent(title) })));
+    } catch (e) { console.warn('[page-shadow] observe failed:', e?.message || e); }
     const observed = await observeJevShadow(variant, labelled).catch(() => null);
     if (observed) {
       for (const k of Object.keys(shadow)) shadow[k] += observed[k];
@@ -7813,6 +7869,7 @@ const THEATER_POSTURE_SOURCE_COUNT_KEYS = Object.freeze({
 const theaterPostureSourceCounts = { opensky: 0, adsbLol: 0, wingbits: 0, vesselOnly: 0 };
 let theaterPostureEmptyRejections = 0;
 let theaterPostureLastRun = null;
+let lastConfirmedVesselHistoryAt = null;
 
 /**
  * One entry an hour of per-theater AIS and USNI counts, kept 31 days, so ship
@@ -7822,6 +7879,13 @@ let theaterPostureLastRun = null;
  * history with a single entry.
  */
 async function recordTheaterVesselHistory(at, theaters) {
+  // Skip only the ticks too early for another sample. Always reload the rows
+  // after a restart, a clock rollback, or once another append is possible.
+  if (lastConfirmedVesselHistoryAt !== null) {
+    const elapsed = at - lastConfirmedVesselHistoryAt;
+    if (elapsed >= 0 && elapsed < VESSEL_HISTORY_MIN_GAP_MS) return;
+    if (elapsed < 0) lastConfirmedVesselHistoryAt = null;
+  }
   try {
     let readFailure = null;
     const stored = await upstashGet(VESSEL_HISTORY_KEY, (reason) => { readFailure = reason; });
@@ -7830,13 +7894,16 @@ async function recordTheaterVesselHistory(at, theaters) {
       return;
     }
     const prior = Array.isArray(stored?.history) ? stored.history : [];
-    const history = appendVesselHistory(prior, { at, theaters });
-    if (history[history.length - 1]?.at !== at) return; // under an hour since the last entry
+    const entry = { at, theaters };
+    const history = appendVesselHistory(prior, entry);
+    if (history.at(-1) !== entry) return; // A stored row can have the same timestamp.
     // Logged either way: nothing else watches this series, and the ship-threshold
     // calibration needs about 30 days of it.
     const ok = await upstashSet(VESSEL_HISTORY_KEY, { history }, VESSEL_HISTORY_TTL_SECONDS);
-    if (ok) console.log(`[TheaterPosture] Vessel history: ${history.length} hourly entries`);
-    else console.warn('[TheaterPosture] Vessel history not recorded: redis write failed');
+    if (ok) {
+      lastConfirmedVesselHistoryAt = at;
+      console.log(`[TheaterPosture] Vessel history: ${history.length} hourly entries`);
+    } else console.warn('[TheaterPosture] Vessel history not recorded: redis write failed');
   } catch (e) {
     console.warn('[TheaterPosture] Vessel history not recorded:', e?.message || e);
   }
@@ -10888,11 +10955,34 @@ async function seedDodoPrices() {
   }
 }
 
+// DELETE /api/product-catalog purges the data key after a price change but leaves
+// seed-meta:product-catalog fresh, and both the boot guard and the 6-hour interval
+// key on that meta. Without this watch the key stayed missing for up to six hours
+// and /api/seed-contract-probe answered 503 throughout. The check is one Redis GET;
+// Dodo is called only when the key is absent and Redis answered cleanly.
+const DODO_CATALOG_PRESENCE_CHECK_MS = 10 * 60 * 1000;
+
+async function reseedDodoPricesIfMissing() {
+  if (!UPSTASH_ENABLED || !DODO_PRICE_API_KEY) return;
+  let readFailed = false;
+  const current = await upstashGet(DODO_PRICE_REDIS_KEY, () => { readFailed = true; });
+  if (readFailed || current != null) return;
+  console.log(`[DodoPrices] ${DODO_PRICE_REDIS_KEY} is missing (purged or expired); reseeding now`);
+  await seedDodoPrices();
+}
+
+function startDodoCatalogPresenceWatch() {
+  setInterval(() => {
+    reseedDodoPricesIfMissing().catch((e) => console.warn('[DodoPrices] Presence check error:', e?.message || e));
+  }, DODO_CATALOG_PRESENCE_CHECK_MS).unref?.();
+}
+
 function startDodoPriceSeedLoop() {
   if (!UPSTASH_ENABLED) { console.log('[DodoPrices] Disabled (no Upstash Redis)'); return; }
   if (!DODO_PRICE_API_KEY) { console.log('[DodoPrices] Disabled (no DODO_API_KEY)'); return; }
   console.log(`[DodoPrices] Seed loop starting (interval ${DODO_PRICE_SEED_INTERVAL_MS / 1000 / 60}min)`);
   startBootSeedLoop('DodoPrices', 'seed-meta:product-catalog', DODO_PRICE_SEED_INTERVAL_MS, seedDodoPrices, (e) => console.warn('[DodoPrices] Initial seed error:', e?.message || e), (e) => console.warn('[DodoPrices] Seed error:', e?.message || e));
+  startDodoCatalogPresenceWatch();
 }
 
 
@@ -12890,12 +12980,12 @@ const RSS_CACHE_MAX_ENTRIES = 200; // hard cap — ~20 allowed domains × ~5 pat
 const RSS_NEGATIVE_CACHE_MAX_ENTRIES = 64; // short-lived failures need less headroom than feed bodies
 const RSS_CACHE_CLEANUP_INTERVAL_MS = Math.max(1, Number(process.env.RELAY_TEST_RSS_CACHE_CLEANUP_INTERVAL_MS) || 60 * 1000);
 
-// Relay only the publisher's charset. Keep serving the original bytes as XML.
-function rssXmlContentType(header, fallback = 'application/xml') {
+// Relay only the publisher's charset. Keep the original bytes inert in browsers.
+function rssTextContentType(header, fallback = 'text/plain') {
   if (!header) return fallback;
   try {
     const charset = new MIMEType(header).params.get('charset');
-    if (charset && /^[\w.:-]+$/.test(charset)) return `application/xml; charset=${charset}`;
+    if (charset && /^[\w.:-]+$/.test(charset)) return `text/plain; charset=${charset}`;
   } catch {
     // A malformed Content-Type should not discard an otherwise usable feed.
   }
@@ -14638,6 +14728,10 @@ async function handleRelayRequest(req, res) {
   // Always emit Vary: Origin on /rss (browser-direct via CDN) to prevent
   // cached no-CORS responses from being served to browser clients.
   const isRssRoute = pathname.startsWith('/rss');
+  if (isRssRoute) {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+  }
   if (corsOrigin) {
     res.setHeader('Access-Control-Allow-Origin', corsOrigin);
     res.setHeader('Vary', 'Origin');
@@ -15211,7 +15305,7 @@ async function handleRelayRequest(req, res) {
       }
 
       const sendRssStale = (cacheEntry, cacheLabel = 'STALE', extraHeaders = {}) => sendCompressed(req, res, 200, {
-        'Content-Type': cacheEntry.contentType || 'application/xml',
+        'Content-Type': cacheEntry.contentType || 'text/plain',
         'Cache-Control': 'no-store',
         'CDN-Cache-Control': 'no-store',
         'X-Cache': cacheLabel,
@@ -15246,7 +15340,7 @@ async function handleRelayRequest(req, res) {
       if (rssCached && Date.now() - rssCached.timestamp < RSS_CACHE_TTL_MS) {
         incrementRelayMetric('rssServed');
         return sendCompressed(req, res, 200, {
-          'Content-Type': rssCached.contentType || 'application/xml',
+          'Content-Type': rssCached.contentType || 'text/plain',
           'Cache-Control': 'public, max-age=300',
           'CDN-Cache-Control': 'public, max-age=600, stale-while-revalidate=300',
           'X-Cache': 'HIT',
@@ -15261,7 +15355,7 @@ async function handleRelayRequest(req, res) {
             return sendRssStale(rssCached, 'NEGATIVE-STALE');
           }
           return sendCompressed(req, res, rssNegativeCached.statusCode || 502, {
-            'Content-Type': rssNegativeCached.contentType || 'application/xml',
+            'Content-Type': rssNegativeCached.contentType || 'text/plain',
             'Cache-Control': 'no-cache',
             'CDN-Cache-Control': 'no-store',
             'X-Cache': 'HIT',
@@ -15288,7 +15382,7 @@ async function handleRelayRequest(req, res) {
               return sendRssStale(deduped, 'DEDUP-STALE');
             }
             return sendCompressed(req, res, 200, {
-              'Content-Type': deduped.contentType || 'application/xml',
+              'Content-Type': deduped.contentType || 'text/plain',
               'Cache-Control': 'public, max-age=300',
               'CDN-Cache-Control': 'public, max-age=600, stale-while-revalidate=300',
               'X-Cache': 'DEDUP',
@@ -15298,7 +15392,7 @@ async function handleRelayRequest(req, res) {
           if (dedupedNegative) {
             recordRelayOutcome('rss', classifyUpstreamOutcome({ status: dedupedNegative.statusCode }));
             return sendCompressed(req, res, dedupedNegative.statusCode || 502, {
-              'Content-Type': dedupedNegative.contentType || 'application/xml',
+              'Content-Type': dedupedNegative.contentType || 'text/plain',
               'Cache-Control': 'no-cache',
               'CDN-Cache-Control': 'no-store',
               'X-Cache': 'DEDUP',
@@ -15435,12 +15529,12 @@ async function handleRelayRequest(req, res) {
             const outcome = recordAttemptOutcome(200);
             incrementRelayMetric('rssServed');
             rssCached.timestamp = Date.now();
-            rssCached.contentType = rssXmlContentType(response.headers['content-type'], rssCached.contentType);
+            rssCached.contentType = rssTextContentType(response.headers['content-type'], rssCached.contentType);
             rssResetFailure(feedUrl);
             resolveInFlight({ outcome });
             rss304s++;
             sendCompressed(req, res, 200, {
-              'Content-Type': rssCached.contentType || 'application/xml',
+              'Content-Type': rssCached.contentType || 'text/plain',
               'Cache-Control': 'public, max-age=300',
               'CDN-Cache-Control': 'public, max-age=600, stale-while-revalidate=300',
               'X-Cache': 'REVALIDATED',
@@ -15473,7 +15567,7 @@ async function handleRelayRequest(req, res) {
             responseHandled = true;
             const data = Buffer.concat(chunks);
             const isSuccess = response.statusCode >= 200 && response.statusCode < 300;
-            const contentType = rssXmlContentType(response.headers['content-type']);
+            const contentType = rssTextContentType(response.headers['content-type']);
             const cacheEntry = {
               data, contentType, statusCode: response.statusCode, timestamp: Date.now(),
             };

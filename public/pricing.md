@@ -17,7 +17,7 @@ Live tier/price/product-ID data (JSON): `GET https://www.worldmonitor.app/api/pr
 | Workflow or role | Recommended plan | Published price | Why it fits |
 | --- | --- | --- | --- |
 | Public map monitoring and OSINT browsing | Free | $0/month | No signup; all registered map layers except Resilience, 3 dashboard tabs, and 5 cached-data MCP calls/day across up to 3 request windows/UTC day with a free account. |
-| Solo investor, trader, or personal researcher | Pro | $39.99/month ($359.99/year) | WM Analyst (500 AI requests/day), Scenario Engine, Route Explorer, scheduled digests, Resilience layer, and 50 MCP calls/day for personal use. |
+| Solo investor, trader, or personal researcher | Pro | $39.99/month ($239/year) | WM Analyst (500 AI requests/day), Scenario Engine, Route Explorer, scheduled digests, Resilience layer, and 50 MCP calls/day for personal use. |
 | Consultant, agency, or solo corporate analyst | Pro Business | $49.99/month ($449.99/year) | Commercial license for client work and reporting, CSV/JSON/PDF export, Travel Risk Assessment drafts, 25 dashboards, 250 MCP calls/day, and priority support for 1 named user. |
 | Internal REST pipelines, bots, and API webhook subscriptions | API Starter | $99.99/month ($899.99/year) | REST API, official SDKs, 60 req/min and 1,000 req/day (REST + MCP combined), 5 webhook rules, and 1 internal Pro dashboard seat. |
 | Customer-facing apps and 5-seat analyst teams | API Business | $299.99/month ($2,699.99/year) | R1–R3 redistribution rights (OpenSky excluded), 300 req/min, 10,000 req/day, 5 Pro licenses across any corporate email domain, and shared team dashboards. |
@@ -32,9 +32,9 @@ Decision rules before subscribing:
 
 ## Self-service checkout
 
-Pro, Pro Business, API Starter and API Business can be purchased online without a sales call. To prepare an order, choose the plan and billing period and share its `review_urls.monthly` or `review_urls.annual` link from the [machine-readable summary](#machine-readable-summary). The link opens the selected plan at current pricing. It requires no account and starts no payment.
+Pro, Pro Business, API Starter and API Business can be purchased online without a sales call. To prepare an order, choose the plan and billing period and share its `review_urls.monthly` or `review_urls.annual` link from the [machine-readable summary](#machine-readable-summary). The link opens a dedicated review page with the selected plan, license, billing options and list price. It requires no account and starts no payment.
 
-The buyer selects **Get Started**, signs in or creates an account, then reviews the final total including applicable discounts and taxes before confirming payment. Leave account verification and payment to the buyer. Never include personal details, credentials or payment data in a plan link.
+The buyer checks the billing period, selects **Continue to checkout**, signs in or creates an account, then reviews the final total including applicable discounts and taxes before confirming payment. Leave account verification and payment to the buyer. Never include personal details, credentials or payment data in a plan link.
 
 ## License scope
 
@@ -63,8 +63,8 @@ These subscription licenses cover the hosted Service and its outputs. They are s
 ## Pro
 
 - Price: $39.99/month
-- Annual price: $359.99/year
-- Annual savings: 3 months free versus monthly billing
+- Annual price: $239/year
+- Annual savings: 50% versus monthly billing
 - Best for: Investors, analysts, researchers, traders and operators who need the decision layer on top of the free dashboard
 - Seats: 1 named user
 - Includes: WM Analyst chat across live services with citations, Scenario Engine, Route Explorer, cost-shock modelling and supply-chain stress tests (chokepoints, cascades, vulnerability rankings), intel memory with historical search and similar-event lookup, physical metals divergence, mineral production concentration, sovereign debt series, personal AI digest, custom widget builder, the Resilience map layer, uncapped panels, sources and followed countries, and MCP access via OAuth
@@ -182,12 +182,12 @@ Instructions and limits: https://www.worldmonitor.app/docs/features#team-dashboa
     {
       "name": "Pro",
       "review_urls": {
-        "monthly": "https://www.worldmonitor.app/pro?billing=monthly#plan-pro",
-        "annual": "https://www.worldmonitor.app/pro?billing=annual#plan-pro"
+        "monthly": "https://www.worldmonitor.app/pro?billing=monthly&review=pro",
+        "annual": "https://www.worldmonitor.app/pro?billing=annual&review=pro"
       },
       "api_key_included": false,
       "price_usd_monthly": 39.99,
-      "price_usd_yearly": 359.99,
+      "price_usd_yearly": 239,
       "features": [
         "WM Analyst",
         "Scenario Engine",
@@ -204,8 +204,8 @@ Instructions and limits: https://www.worldmonitor.app/docs/features#team-dashboa
     {
       "name": "Pro Business",
       "review_urls": {
-        "monthly": "https://www.worldmonitor.app/pro?billing=monthly#plan-proBusiness",
-        "annual": "https://www.worldmonitor.app/pro?billing=annual#plan-proBusiness"
+        "monthly": "https://www.worldmonitor.app/pro?billing=monthly&review=proBusiness",
+        "annual": "https://www.worldmonitor.app/pro?billing=annual&review=proBusiness"
       },
       "api_key_included": false,
       "price_usd_monthly": 49.99,
@@ -225,8 +225,8 @@ Instructions and limits: https://www.worldmonitor.app/docs/features#team-dashboa
     {
       "name": "API",
       "review_urls": {
-        "monthly": "https://www.worldmonitor.app/pro?billing=monthly#plan-api",
-        "annual": "https://www.worldmonitor.app/pro?billing=annual#plan-api"
+        "monthly": "https://www.worldmonitor.app/pro?billing=monthly&review=api",
+        "annual": "https://www.worldmonitor.app/pro?billing=annual&review=api"
       },
       "api_key_included": true,
       "price_usd_monthly": 99.99,
@@ -247,8 +247,8 @@ Instructions and limits: https://www.worldmonitor.app/docs/features#team-dashboa
     {
       "name": "API Business",
       "review_urls": {
-        "monthly": "https://www.worldmonitor.app/pro?billing=monthly#plan-apiBusiness",
-        "annual": "https://www.worldmonitor.app/pro?billing=annual#plan-apiBusiness"
+        "monthly": "https://www.worldmonitor.app/pro?billing=monthly&review=apiBusiness",
+        "annual": "https://www.worldmonitor.app/pro?billing=annual&review=apiBusiness"
       },
       "api_key_included": true,
       "price_usd_monthly": 299.99,

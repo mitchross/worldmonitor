@@ -14,7 +14,11 @@
   },
   "overrides": {
     "sharp": "0.35.5",
+<<<<<<< HEAD
     "undici": "7.30.1",
+=======
+    "undici": "7.30.5",
+>>>>>>> upstream/main
     "ws": "8.23.4"
   }
 }
